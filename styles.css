@@ -35,6 +35,14 @@
   width: 1px;
 }
 
+.hand-note-toolbar-leading {
+  background: var(--background-secondary);
+  box-shadow: 6px 0 8px var(--background-secondary);
+  left: 0;
+  position: sticky;
+  z-index: 6;
+}
+
 .hand-note-tool {
   flex: 0 0 auto;
   height: 32px;
@@ -1332,6 +1340,7 @@
   min-height: 24px;
 }
 .hand-note-layer-panel.is-title-menu {
+  box-sizing: border-box;
   transition: none;
   position: fixed;
   right: auto;

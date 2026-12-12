@@ -135,6 +135,12 @@ export class App{};`;
       },original.toString("base64"));
       assert(await page.locator(".hand-note-title-layers").isHidden(),"single layer has no dropdown");
       assert.equal(await page.locator('.hand-note-toolbar button').first().getAttribute('data-icon'),'file-plus-2','insert page is first');
+      await page.evaluate(()=>{const toolbar=document.querySelector('.hand-note-toolbar');toolbar.scrollLeft=toolbar.scrollWidth;});
+      assert(await page.locator('.hand-note-toolbar [data-icon="file-plus-2"]').evaluate(button=>{
+        const r=button.getBoundingClientRect(),bar=button.closest('.hand-note-toolbar').getBoundingClientRect();
+        return r.left>=bar.left&&r.right<=bar.right&&button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      }),'insert page stays visible and clickable after scrolling to the end');
+      await page.evaluate(()=>document.querySelector('.hand-note-toolbar').scrollLeft=0);
       await page.evaluate(()=>document.body.classList.add('is-mobile'));
       await page.addStyleTag({content:'.is-mobile button:not(.clickable-icon) { min-width: 48px; min-height: 44px; padding: 6px 12px; } .modal-container {position:fixed;inset:10%;z-index:3000;background:white;padding:20px}'});
       const swatches=await page.locator('.hand-note-color-swatch').evaluateAll(elements=>elements.map(el=>el.getBoundingClientRect().width));
@@ -200,11 +206,33 @@ export class App{};`;
       assert.deepEqual(await page.locator('.workspace-tab-header-inner-title').allTextContents(),['Sample','Second note']);
       await page.locator('.workspace-tab-header .hand-note-title-layers').nth(1).click();
       assert(await page.locator('.hand-note-layer-panel.is-title-menu.is-open').isVisible());
+      await page.evaluate(()=>{
+        tabs.style.cssText='margin:20px 18px;width:calc(100% - 36px);transform:translate(7px,11px);overflow:hidden';
+        window.dispatchEvent(new Event('resize'));
+      });
+      const assertAnchored=async()=>{
+        const result=await page.locator('.hand-note-layer-panel.is-title-menu.is-open').evaluate(menu=>{
+          const panel=menu.getBoundingClientRect(),anchor=otherPanel.titleButton.getBoundingClientRect();
+          return {portal:menu.parentElement===document.body,x:panel.left,y:panel.top,width:panel.width,
+            anchorX:anchor.left,anchorBottom:anchor.bottom};
+        });
+        assert(result.portal,'title menu escapes transformed/clipped view ancestors');
+        assert(Math.abs(result.y-result.anchorBottom-4)<1,'menu begins directly below the arrow');
+        assert(Math.abs(result.x-Math.max(8,Math.min(result.anchorX,width-result.width-8)))<1,'menu aligns with arrow and stays inside screen');
+      };
+      await assertAnchored();
+      await page.evaluate(()=>{
+        tabs.style.marginTop='45px';
+        tabs.querySelector('.workspace-tab-header-container').dispatchEvent(new Event('scroll'));
+      });
+      await assertAnchored();
       await page.keyboard.press('Escape');
+      assert(await page.evaluate(()=>otherPanel.element.parentElement===otherPanel.titleContainer),'closing restores the docked panel');
+      await page.evaluate(()=>tabs.removeAttribute('style'));
       await page.waitForTimeout(180);
       const folder=path.join(root,"work/page-checks");fs.mkdirSync(folder,{recursive:true});
       await page.screenshot({path:path.join(folder,`titles-${width}.png`)});
-      await page.evaluate(()=>{otherPanel.destroy();tabs.querySelectorAll('.workspace-leaf')[1].remove();tabs.querySelectorAll('.workspace-tab-header')[1].remove();});
+      await page.evaluate(()=>{otherPanel.openTitleMenu();otherPanel.destroy();if(document.body.contains(otherPanel.element)&&otherPanel.element.parentElement===document.body)throw Error('Destroyed title menu leaked');tabs.querySelectorAll('.workspace-leaf')[1].remove();tabs.querySelectorAll('.workspace-tab-header')[1].remove();});
       await page.locator('.hand-note-title-layers').click();
       await page.screenshot({path:path.join(folder,`pages-${width}.png`)});
       await page.keyboard.press('Escape');

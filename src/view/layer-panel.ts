@@ -22,6 +22,7 @@ export class LayerPanel {
   private annotationDocument: AnnotationDocument;
   private titleButton: HTMLButtonElement | null = null;
   private anchor: HTMLElement | null = null;
+  private menuHome: Comment | null = null;
   private titleContainer: HTMLElement | null = null;
   private titleObserver: MutationObserver | null = null;
   private getTitle: (() => string) | undefined;
@@ -90,12 +91,13 @@ export class LayerPanel {
             node.matches(".workspace-tab-header, .workspace-tab-header-container") ||
             Boolean(node.querySelector(".workspace-tab-header, .workspace-tab-header-container"))));
       });
-      if (relevant) this.placeTitleButton();
+      if (relevant) this.onResize();
     });
     this.titleObserver.observe(container.closest(".workspace") ?? container.ownerDocument.body, { childList: true, subtree: true });
     this.updateTitleButton();
     document.addEventListener("pointerdown", this.onOutsidePointer, true);
     document.addEventListener("keydown", this.onKeyDown);
+    document.addEventListener("scroll", this.onResize, true);
     window.addEventListener("resize", this.onResize);
     window.visualViewport?.addEventListener("resize", this.onResize);
     window.visualViewport?.addEventListener("scroll", this.onResize);
@@ -108,16 +110,26 @@ export class LayerPanel {
 
   toggle(open: boolean, anchor?: HTMLElement): void {
     this.anchor = open ? anchor ?? null : null;
+    if (this.anchor && !this.menuHome) {
+      this.menuHome = this.element.ownerDocument.createComment("layer-menu-home");
+      this.element.before(this.menuHome);
+      this.element.ownerDocument.body.append(this.element);
+    } else if (!this.anchor && this.menuHome) {
+      this.menuHome.replaceWith(this.element);
+      this.menuHome = null;
+    }
     this.element.classList.toggle("is-open", open);
     this.element.classList.toggle("is-title-menu", Boolean(this.anchor));
     this.titleButton?.setAttribute("aria-expanded", String(open && Boolean(this.anchor)));
     this.element.style.removeProperty("left");
     this.element.style.removeProperty("top");
     this.element.style.removeProperty("max-height");
+    this.element.style.removeProperty("max-width");
     if (this.anchor) this.position();
   }
 
   destroy(): void {
+    this.toggle(false);
     this.titleObserver?.disconnect();
     this.titleObserver = null;
     this.titleButton?.remove();
@@ -127,6 +139,7 @@ export class LayerPanel {
     this.onTitleActivate = undefined;
     document.removeEventListener("pointerdown", this.onOutsidePointer, true);
     document.removeEventListener("keydown", this.onKeyDown);
+    document.removeEventListener("scroll", this.onResize, true);
     window.removeEventListener("resize", this.onResize);
     window.visualViewport?.removeEventListener("resize", this.onResize);
     window.visualViewport?.removeEventListener("scroll", this.onResize);
@@ -163,14 +176,17 @@ export class LayerPanel {
 
   private position(): void {
     if (!this.anchor) return;
+    if (!this.anchor.isConnected) { this.toggle(false); return; }
     const bounds = this.anchor.getBoundingClientRect();
     const viewport = window.visualViewport;
     const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
     const width = viewport?.width ?? window.innerWidth, height = viewport?.height ?? window.innerHeight;
+    const menuTop = Math.max(top + 8, bounds.bottom + 4);
+    this.element.style.maxHeight = `${Math.max(0, Math.min(420, top + height - menuTop - 8))}px`;
+    this.element.style.maxWidth = `${Math.max(0, width - 16)}px`;
     const rect = this.element.getBoundingClientRect();
-    this.element.style.maxHeight = `${Math.max(80, Math.min(420, height - 24))}px`;
     this.element.style.left = `${Math.max(left + 8, Math.min(bounds.left, left + width - rect.width - 8))}px`;
-    this.element.style.top = `${Math.max(top + 8, Math.min(bounds.bottom + 4, top + height - rect.height - 8))}px`;
+    this.element.style.top = `${menuTop}px`;
   }
 
   private onOutsidePointer = (event: PointerEvent): void => {

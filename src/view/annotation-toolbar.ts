@@ -386,6 +386,7 @@ export class AnnotationToolbar {
 
     if (options.leadingControls?.length) {
       const leadingGroup = this.createGroup();
+      leadingGroup.classList.add("hand-note-toolbar-leading");
       leadingGroup.append(...options.leadingControls);
       this.element.append(leadingGroup, this.createDivider());
     }
