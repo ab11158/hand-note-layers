@@ -79,10 +79,11 @@ export class Menu {
   showAtPosition({x,y}){this.element.style.cssText='position:fixed;z-index:2000;left:'+x+'px;top:'+y+'px;background:white';document.body.append(this.element);return this;}
   hide(){this.element.remove();this.callback?.();return this;}
 }
-export const MarkdownRenderer={};
+export const MarkdownRenderer={async render(app,text,host){const p=document.createElement('p');p.textContent=text;host.append(p);}};
 export class ItemView {
   constructor(leaf){this.leaf=leaf;this.app=leaf.app;this.containerEl=document.createElement('section');this.containerEl.className='workspace-leaf-content';this.containerEl.innerHTML='<header class="view-header"><div class="view-header-title-container"><span class="view-header-title"></span></div></header><div class="view-content"></div>';this.contentEl=this.containerEl.lastElementChild;document.body.append(this.containerEl);}
   async setState(){this.containerEl.querySelector('.view-header-title').textContent=this.getDisplayText();}
+  addAction(icon,label,cb){const button=document.createElement('button');button.setAttribute('aria-label',label);button.onclick=cb;this.containerEl.querySelector('.view-header').append(button);return button;}
   registerEvent(){} register(){} }
 export class App{};`;
   const lucide=require('lucide').icons,icons={};
@@ -94,7 +95,7 @@ export class App{};`;
   }
   stub=stub.replace('el.dataset.icon=name;',`el.dataset.icon=name;const nodes=(${JSON.stringify(icons)})[name];if(!nodes)return;const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'16',height:'16',fill:'none',stroke:'currentColor','stroke-width':'2'}))svg.setAttribute(key,value);for(const [tag,attrs] of nodes){const node=document.createElementNS(ns,tag);for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);svg.append(node);}el.replaceChildren(svg);`);
   const pdfStub=`export const GlobalWorkerOptions={};export function getDocument(){return {promise:Promise.resolve({numPages:2,async getPage(id){if(id<1||id>2)throw Error('Invalid original page '+id);return {getViewport({scale}){return {width:(id===1?600:700)*scale,height:(id===1?800:900)*scale};},render({canvasContext,viewport}){canvasContext.fillStyle=id===1?'#fff2e6':'#ffffff';canvasContext.fillRect(0,0,viewport.width,viewport.height);return {promise:Promise.resolve()};}};},async destroy(){}})}};`;
-  const result=await esbuild.build({stdin:{contents:`import {PdfAnnotationView} from './src/view/pdf-annotation-view';import {LayerPanel} from './src/view/layer-panel';import {exportAnnotatedPdf} from './src/export/annotation-export';import {PDFDocument} from 'pdf-lib';import {TFile,MarkdownView} from 'obsidian';import Plugin from './src/main';import {t,resolveLocale,layerDisplayName} from './src/i18n';window.api={PdfAnnotationView,LayerPanel,exportAnnotatedPdf,PDFDocument,TFile,MarkdownView,Plugin,t,resolveLocale,layerDisplayName};`,resolveDir:root,loader:"ts"},bundle:true,write:false,format:"iife",platform:"browser",plugins:[{name:"test-double",setup(build){
+  const result=await esbuild.build({stdin:{contents:`import {PdfAnnotationView} from './src/view/pdf-annotation-view';import {MarkdownAnnotationView} from './src/view/markdown-annotation-view';import {LayerPanel} from './src/view/layer-panel';import {exportAnnotatedPdf,exportCurrentAnnotation,exportLayerPackage} from './src/export/annotation-export';import {PDFDocument} from 'pdf-lib';import {TFile,MarkdownView} from 'obsidian';import Plugin from './src/main';import {t,resolveLocale,layerDisplayName} from './src/i18n';window.api={PdfAnnotationView,MarkdownAnnotationView,LayerPanel,exportAnnotatedPdf,exportCurrentAnnotation,exportLayerPackage,PDFDocument,TFile,MarkdownView,Plugin,t,resolveLocale,layerDisplayName};`,resolveDir:root,loader:"ts"},bundle:true,write:false,format:"iife",platform:"browser",plugins:[{name:"test-double",setup(build){
     build.onResolve({filter:/^obsidian$/},()=>({path:"obsidian",namespace:"stub"}));
     build.onResolve({filter:/^pdfjs-dist$/},()=>({path:"pdfjs",namespace:"stub"}));
     build.onResolve({filter:/worker-dataurl/},()=>({path:"worker",namespace:"stub"}));
@@ -199,11 +200,11 @@ export class App{};`;
         window.tabs=tabs;
       });
       await page.waitForFunction(()=>tabs.querySelectorAll('.workspace-tab-header .hand-note-title-layers').length===2);
-      assert.deepEqual(await page.locator('.workspace-tab-header-inner-title').allTextContents(),['Sample','Second note']);
+      assert.deepEqual(await page.locator('.workspace-tab-header-inner-title').allTextContents(),['Sample（.pdf）','Second note']);
       assert.deepEqual(await page.locator('.workspace-tab-header .hand-note-title-layers').evaluateAll(els=>els.map(el=>el.dataset.count)),['2','2']);
       await page.evaluate(()=>{tabs.querySelector('.workspace-tab-header-container').innerHTML='<div class="workspace-tab-header-container-inner">'+[0,1].map(()=>'<div class="workspace-tab-header"><div class="workspace-tab-header-inner"><span class="workspace-tab-header-inner-title">Rebuilt</span></div></div>').join('')+'</div>';});
       await page.waitForFunction(()=>tabs.querySelectorAll('.workspace-tab-header .hand-note-title-layers').length===2);
-      assert.deepEqual(await page.locator('.workspace-tab-header-inner-title').allTextContents(),['Sample','Second note']);
+      assert.deepEqual(await page.locator('.workspace-tab-header-inner-title').allTextContents(),['Sample（.pdf）','Second note']);
       await page.locator('.workspace-tab-header .hand-note-title-layers').nth(1).click();
       assert(await page.locator('.hand-note-layer-panel.is-title-menu.is-open').isVisible());
       await page.evaluate(()=>{
@@ -325,6 +326,92 @@ export class App{};`;
       assert.equal(await page.locator('#native-tabs .hand-note-title-layers').count(),1,'native single-layer note hides its arrow');
       await page.evaluate(async()=>{nativeLeaves=[];await nativePlugin.refreshNativeLayerTitles();});
       assert.equal(await page.locator('#native-tabs .hand-note-title-layers').count(),0,'closed source tabs release their controls');
+      await page.evaluate(async()=>{
+        await view.onClose();document.querySelectorAll('.workspace-tabs,.workspace-leaf-content').forEach(el=>el.remove());
+        window.mdFile=new api.TFile();mdFile.path='lesson.md';mdFile.name='lesson.md';mdFile.extension='md';mdFile.basename='Lesson';
+        window.mdText='# Original Markdown\nUnchanged text and image reference';window.mdStates=[];
+        fixture.app.vault.getAbstractFileByPath=path=>path===mdFile.path?mdFile:null;
+        fixture.app.vault.on=()=>({});fixture.app.vault.read=async()=>mdText;
+        fixture.app.vault.readBinary=async()=>new TextEncoder().encode(mdText).buffer;
+        fixture.app.workspace={revealLeaf:async()=>{}};
+        window.mdLeaf={app:fixture.app,setViewState:async state=>mdStates.push(state)};
+        window.md=new api.MarkdownAnnotationView(mdLeaf);await md.onOpen();await md.setState({file:mdFile.path},{});
+        window.drawMd=(ink,id)=>{const r=ink.canvas.getBoundingClientRect();for(const [type,x] of [['pointerdown',60],['pointermove',100],['pointerup',130]])ink.canvas.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'pen',pointerId:id,buttons:type==='pointerup'?0:1,pressure:type==='pointerup'?0:.5,clientX:r.left+x,clientY:r.top+90}));};
+        drawMd(md.inkCanvas,80);await md.flushSave();
+      });
+      assert.equal(await page.locator('.view-header-title').textContent(),'Lesson（.md）');
+      const add=page.locator('.hand-note-toolbar [data-icon="file-plus-2"]');
+      await add.click();
+      assert.deepEqual(await page.locator('.modal-button-container button').allTextContents(),['编辑原文','新增空白页','取消']);
+      await page.screenshot({path:path.join(folder,`markdown-prompt-${width}.png`)});
+      await page.locator('.modal-button-container button').nth(2).click();
+      await page.waitForFunction(()=>!md.changingPages);
+      assert.equal(await page.locator('.hand-note-markdown-blank-page').count(),0,'cancel creates nothing');
+      await add.click();await page.locator('.modal-button-container button').first().click();
+      await page.waitForFunction(()=>!md.changingPages);
+      assert(await page.evaluate(()=>mdStates.length===1&&mdStates[0].type==='markdown'&&mdStates[0].state.mode==='source'),'edit choice opens original editor');
+      for(let n=0;n<2;n++){
+        await add.click();assert.equal(await page.locator('.modal-container').count(),1,'prompt appears every time');
+        await page.locator('.modal-button-container button').nth(1).click();
+        await page.waitForFunction(()=>!md.changingPages);
+      }
+      assert.equal(await page.locator('.hand-note-markdown-blank-page').count(),2);
+      await page.evaluate(async()=>{
+        md.mountBlankCanvas(3);drawMd(md.blankCanvases.get(3),81);await md.flushSave();
+        if(md.document.layers.length!==3||md.document.layers[2].blankPageIndex!==3)throw Error('No dedicated page layer');
+        if(!md.document.layers[0].strokes.some(s=>s.pageIndex===undefined))throw Error('Original ink lost');
+        if(!md.document.layers[2].strokes.some(s=>s.pageIndex===3))throw Error('Blank page Pencil ink missing');
+        const ink=md.blankCanvases.get(3),before=md.document.layers[2].strokes.length;
+        ink.undo();if(md.document.layers[2].strokes.length!==before-1)throw Error('Blank page undo failed');
+        ink.redo();if(md.document.layers[2].strokes.length!==before)throw Error('Blank page redo failed');
+        const root=md.inkCanvas;root.selectAll();if(root.selectedStrokeIds.size!==0)throw Error('Body selection includes page ink');
+        md.document.activeLayerId=md.document.layers[0].id;root.selectAll();if(root.selectedStrokeIds.size!==1)throw Error('Original body ink not selectable');
+        root.cancelSelection();
+        md.document.activeLayerId=md.document.layers[2].id;
+        md.blankCanvases.get(3).selectAll();if(md.blankCanvases.get(3).selectedStrokeIds.size!==1)throw Error('Page selection isolation failed');
+        md.blankCanvases.get(3).cancelSelection();
+        const saved=await md.flushSave();if(!saved)throw Error('Save failed');
+        const exported=await api.exportCurrentAnnotation(fixture.app,mdFile);
+        const pdfEntry=[...fixture.binary].find(([path])=>path.startsWith(exported.directory+'/新增空白页/'));
+        if(!pdfEntry||(await api.PDFDocument.load(pdfEntry[1])).getPageCount()!==2)throw Error('Markdown added pages not exported as PDF');
+        if(![...fixture.disk.keys()].some(path=>path.startsWith(exported.directory+'/可见图层/')&&path.endsWith('第2页.svg')))throw Error('Empty page missing from export');
+        const zip=await api.exportLayerPackage(fixture.app,mdFile,md.document),data=new Uint8Array(fixture.binary.get(zip.path)),dv=new DataView(data.buffer);
+        const entries=new Map();let pos=0;while(dv.getUint32(pos,true)===0x04034b50){const len=dv.getUint32(pos+18,true),nameLen=dv.getUint16(pos+26,true),extra=dv.getUint16(pos+28,true),start=pos+30+nameLen+extra;entries.set(new TextDecoder().decode(data.slice(pos+30,pos+30+nameLen)),data.slice(start,start+len));pos=start+len;}
+        if((await api.PDFDocument.load(entries.get('新增空白页.pdf'))).getPageCount()!==2)throw Error('ZIP missing page PDF');
+        if(JSON.parse(new TextDecoder().decode(entries.get('图层数据/annotation.json'))).blankPages.length!==2)throw Error('ZIP missing page metadata');
+        await md.onClose();md.containerEl.remove();window.md=new api.MarkdownAnnotationView(mdLeaf);await md.onOpen();await md.setState({file:mdFile.path},{});
+        if(md.document.blankPages.length!==2||md.document.layers[2].blankPageIndex!==3)throw Error('Reopen lost page/layer association: '+JSON.stringify({pages:md.document.blankPages,layers:md.document.layers.map(l=>({id:l.id,page:l.blankPageIndex,ink:l.strokes.length}))}));
+        md.selectLayer(md.document.layers[2].id);
+        if(md.activeBlankPage!==3)throw Error('Layer selection did not target page');
+      });
+      const mdTouch=await page.evaluate(()=>{const r=md.blankPageElements.get(3).getBoundingClientRect(),bar=md.scrollContainer.getBoundingClientRect();return {x:r.left+40,y:Math.max(r.top+80,bar.top+80)};});
+      const inkCount=await page.evaluate(()=>md.document.layers[2].strokes.length);
+      await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...mdTouch,id:91}]});
+      await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      assert.equal(await page.evaluate(()=>md.document.layers[2].strokes.length),inkCount,'finger does not draw on Markdown blank page');
+      await page.locator('.hand-note-title-layers').click();
+      assert.equal(await page.locator('.hand-note-layer-source').textContent(),'编辑原文');
+      assert(await page.locator('.hand-note-layer-source').evaluate(el=>el.clientWidth>200&&el.scrollWidth<=el.clientWidth),'original-edit button fits on one line');
+      await page.screenshot({path:path.join(folder,`markdown-menu-${width}.png`)});
+      await page.locator('.hand-note-layer-source').click();
+      await page.waitForFunction(()=>mdStates.length===2);
+      await page.evaluate(()=>{window.mdDeletion=md.removeBlankPage(2);});
+      await page.locator('.modal-button-container button').first().click();await page.evaluate(()=>mdDeletion);
+      assert.equal(await page.locator('.hand-note-markdown-blank-page').count(),2);
+      await page.evaluate(()=>{window.mdDeletion=md.removeBlankPage(2);});
+      await page.locator('.modal-button-container .mod-warning').click();await page.evaluate(()=>mdDeletion);
+      assert.equal(await page.locator('.hand-note-markdown-blank-page').count(),1);
+      await page.evaluate(async()=>{
+        const write=fixture.app.vault.adapter.write;fixture.app.vault.adapter.write=async()=>{throw Error('simulated failure');};window.mdRestore=()=>fixture.app.vault.adapter.write=write;
+      });
+      await page.evaluate(()=>{window.mdDeletion=md.removeBlankPage(3);});
+      await page.locator('.modal-button-container .mod-warning').click();await page.evaluate(()=>mdDeletion);
+      assert.equal(await page.locator('.hand-note-markdown-blank-page').count(),1,'failed deletion retains page');
+      await add.click();await page.locator('.modal-button-container button').nth(1).click();await page.waitForFunction(()=>!md.changingPages);
+      assert.equal(await page.locator('.hand-note-markdown-blank-page').count(),1,'failed insertion keeps existing pages');
+      await page.evaluate(async()=>{mdRestore();await md.flushSave();if(mdText!=='# Original Markdown\nUnchanged text and image reference')throw Error('Original Markdown mutated');});
+      await page.screenshot({path:path.join(folder,`markdown-${width}.png`)});
+      await page.evaluate(()=>md.onClose());
       assert.deepEqual(errors,[],"no browser errors");
       await page.close();
     }
@@ -337,7 +424,7 @@ export class App{};`;
       if(language==='en'||language==='xx-unknown')assert.equal(sample.value,'Insert blank page');
       await page.close();
     }
-    console.log('PASS: PDF insert/delete/confirm/cancel/failure/reopen/export; original ink; right-click and touch menus; compact colors; nested/rebuilt/multiple/native titles; source editor protection; locale fallback');
+    console.log('PASS: PDF and Markdown pages; repeated three-choice prompt; original editor; page/layer persistence; Pencil/undo/redo/touch isolation; delete/cancel/save failure; PDF/ZIP export; compact colors; nested/rebuilt/native titles; locale fallback');
   } finally {await browser.close();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

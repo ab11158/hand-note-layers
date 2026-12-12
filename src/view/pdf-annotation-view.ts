@@ -152,7 +152,7 @@ export class PdfAnnotationView extends ItemView {
   }
 
   getDisplayText(): string {
-    return this.sourceFile?.basename ?? t("PDF 手写标注");
+    return this.sourceFile ? `${this.sourceFile.basename}（.pdf）` : t("PDF 手写标注");
   }
 
   getIcon(): string {

@@ -1,6 +1,6 @@
 {
   "name": "handlayers",
-  "version": "0.13.2",
+  "version": "0.13.3",
   "description": "Layer-based handwriting and drawing annotations for Markdown and PDF files, with Apple Pencil support.",
   "main": "main.js",
   "scripts": {

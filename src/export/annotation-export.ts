@@ -33,6 +33,7 @@ interface ExportedFileEntry {
   annotationCopy: string;
   flattenedCopies: string[];
   imageAssetCopies: string[];
+  blankPagesPdf?: string;
   layerCount: number;
   visibleLayerCount: number;
   excludedDraftWhiteboards: number;
@@ -213,6 +214,8 @@ function strokeSvg(
 }
 
 function flattenedSvg(document: AnnotationDocument, pageIndex?: number): string {
+  const blank = document.blankPages?.find(page => page.pageIndex === pageIndex);
+  const size = blank ? ` width="${blank.width}" height="${blank.height}"` : "";
   const definitions: string[] = [];
   const content: string[] = [];
   document.layers.forEach((layer, layerIndex) => {
@@ -243,7 +246,7 @@ function flattenedSvg(document: AnnotationDocument, pageIndex?: number): string 
       `<g clip-path="url(#${clipId})"><rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${xmlEscape(whiteboard.background)}" opacity="${layer.opacity}"/>${strokeSvg(pageStrokes, layer.opacity)}</g>`
     );
   });
-  return `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs>${definitions.join("")}</defs>${content.join("")}</svg>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg"${size} viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs>${definitions.join("")}</defs>${content.join("")}</svg>`;
 }
 
 async function writeFlattenedCopies(
@@ -253,6 +256,7 @@ async function writeFlattenedCopies(
   directory: string
 ): Promise<string[]> {
   const pages = new Set<number | undefined>();
+  for (const page of document.blankPages ?? []) pages.add(page.pageIndex);
   for (const layer of document.layers) {
     for (const stroke of layer.strokes) {
       pages.add(stroke.pageIndex);
@@ -679,6 +683,19 @@ export async function exportAnnotatedPdf(
   };
 }
 
+async function markdownBlankPagesPdf(app: App, document: AnnotationDocument): Promise<Uint8Array | null> {
+  const order = notePageOrder(document, 1).slice(1);
+  if (!order.length) return null;
+  const pdf = await PDFDocument.create();
+  for (const id of order) {
+    const blank = document.blankPages!.find(page => page.pageIndex === id)!;
+    const page = pdf.addPage([blank.width, blank.height]);
+    const overlay = await renderPdfOverlay(app, document, id, blank.width, blank.height);
+    if (overlay) page.drawImage(await pdf.embedPng(overlay), { x: 0, y: 0, width: blank.width, height: blank.height });
+  }
+  return pdf.save();
+}
+
 interface ZipEntry {
   name: string;
   data: Uint8Array;
@@ -789,7 +806,7 @@ function singleLayerSvg(
   let background = "";
   let definitions = "";
   let content = strokeSvg(strokes, opacity);
-  if (layer.whiteboard?.bounds.pageIndex === pageIndex) {
+  if (layer.whiteboard && layer.whiteboard.bounds.pageIndex === pageIndex) {
     const bounds = layer.whiteboard.bounds;
     const x = bounds.minX * 1000;
     const y = bounds.minY * 1000;
@@ -822,6 +839,10 @@ export async function exportLayerPackage(
     }
   ];
   const includedAssets = new Set<string>();
+  if (source.extension === "md") {
+    const pdf = await markdownBlankPagesPdf(app, exported);
+    if (pdf) entries.push({ name: "新增空白页.pdf", data: pdf });
+  }
   for (const layer of exported.layers) {
     for (const image of layer.images ?? []) {
       for (const path of [image.sourceAssetPath, image.assetPath]) {
@@ -840,6 +861,7 @@ export async function exportLayerPackage(
   }
   exported.layers.forEach((layer, index) => {
     const pages = new Set<number | undefined>();
+    for (const page of exported.blankPages ?? []) pages.add(page.pageIndex);
     layer.strokes.forEach((stroke) => pages.add(stroke.pageIndex));
     if (layer.whiteboard) {
       pages.add(layer.whiteboard.bounds.pageIndex);
@@ -923,6 +945,17 @@ async function exportOne(
     directory
   );
   const imageAssetCopies: string[] = [];
+  let blankPagesPdf: string | undefined;
+  if (source.extension === "md") {
+    const pdf = await markdownBlankPagesPdf(app, document);
+    if (pdf) {
+      blankPagesPdf = normalizePath(`${directory}/新增空白页/${source.path}.pdf`);
+      await ensureFolder(app, blankPagesPdf.split("/").slice(0, -1).join("/"));
+      const output = new Uint8Array(pdf.length);
+      output.set(pdf);
+      await app.vault.adapter.writeBinary(blankPagesPdf, output.buffer);
+    }
+  }
   const copiedAssets = new Set<string>();
   for (const layer of document.layers) {
     for (const image of layer.images ?? []) {
@@ -947,6 +980,7 @@ async function exportOne(
     annotationCopy,
     flattenedCopies,
     imageAssetCopies,
+    blankPagesPdf,
     layerCount: document.layers.length,
     visibleLayerCount: document.layers.filter(
       (layer) => layer.visible && layer.opacity > 0

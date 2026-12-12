@@ -1,6 +1,7 @@
 import { t } from "../i18n";
 import {
   ItemView,
+  Menu,
   MarkdownRenderer,
   Notice,
   TFile,
@@ -33,7 +34,11 @@ import {
 import { readImageAsset, writeImageAsset } from "../storage/image-asset-store";
 import { AnnotationToolbar } from "./annotation-toolbar";
 import { ImageProcessingEditor } from "./image-processing-editor";
-import { InkCanvas, InkCanvasViewport } from "./ink-canvas";
+import { InkCanvas, InkCanvasHistoryState, InkCanvasViewport } from "./ink-canvas";
+import { deleteBlankPage, insertBlankPage, notePageOrder } from "../model/note-pages";
+import { PageDeleteModal } from "./page-delete-modal";
+import { createIconButton } from "./ui";
+import { MarkdownPageAction, MarkdownPageModal } from "./markdown-page-modal";
 import { LayerPanel } from "./layer-panel";
 import {
   TemporaryWhiteboard,
@@ -111,6 +116,16 @@ export class MarkdownAnnotationView extends ItemView {
   private shapeFillEnabled = false;
   private imagePickActive = false;
   private cancelImagePick: (() => void) | null = null;
+  private blankPageHost: HTMLDivElement;
+  private blankPageElements = new Map<number, HTMLElement>();
+  private blankCanvases = new Map<number, InkCanvas>();
+  private blankHistories = new Map<number, InkCanvasHistoryState>();
+  private blankObserver: IntersectionObserver | null = null;
+  private activeBlankPage: number | null = null;
+  private changingPages = false;
+  private pageDeleteModal: PageDeleteModal | null = null;
+  private pageMenu: Menu | null = null;
+  private pageActionModal: MarkdownPageModal | null = null;
 
   constructor(leaf: WorkspaceLeaf) {
     super(leaf);
@@ -121,7 +136,7 @@ export class MarkdownAnnotationView extends ItemView {
   }
 
   getDisplayText(): string {
-    return this.sourceFile?.basename ?? t("手写标注");
+    return this.sourceFile ? `${this.sourceFile.basename}（.md）` : t("手写标注");
   }
 
   getIcon(): string {
@@ -134,6 +149,7 @@ export class MarkdownAnnotationView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.contentEl.classList.add("hand-note-view");
+    this.addAction("file-pen-line", t("编辑原文"), () => void this.editSource());
 
     this.registerEvent(
       this.app.vault.on("modify", (file) => {
@@ -142,6 +158,25 @@ export class MarkdownAnnotationView extends ItemView {
         }
       })
     );
+  }
+
+  onPaneMenu(menu: Menu): void {
+    menu.addItem(item => item.setTitle(t("编辑原文")).setIcon("file-pen-line")
+      .onClick(() => void this.editSource()));
+  }
+
+  private async editSource(): Promise<void> {
+    if (!this.sourceFile || this.currentInkCanvas()?.isInteracting()) return;
+    const file = this.sourceFile;
+    try {
+      this.commitEditedWhiteboard(true);
+      if (!await this.flushSave() || this.sourceFile !== file) return;
+      await this.leaf.setViewState({ type: "markdown", active: true,
+        state: { file: file.path, mode: "source", source: false } });
+    } catch (error) {
+      console.error("HandLayers: failed to open Markdown source", error);
+      new Notice(t("无法打开原文，请重试"));
+    }
   }
 
   async onClose(): Promise<void> {
@@ -191,6 +226,7 @@ export class MarkdownAnnotationView extends ItemView {
     this.buildMarkdownSurface();
     this.layerPanel = new LayerPanel(this.document, {
       onReveal: () => this.app.workspace.revealLeaf(this.leaf),
+      onOpenSource: () => void this.editSource(),
       onAddLayer: () => this.addLayer(),
       onDeleteLayer: (layerId) => this.deleteLayer(layerId),
       onSelectLayer: (layerId) => this.selectLayer(layerId),
@@ -205,9 +241,26 @@ export class MarkdownAnnotationView extends ItemView {
 
     await this.renderMarkdown();
 
-    this.inkCanvas = new InkCanvas({
+    this.inkCanvas = this.createDocumentCanvas(this.surface);
+    this.syncBlankPages();
+    if (typeof ResizeObserver !== "undefined") {
+      this.surfaceObserver = new ResizeObserver(() =>
+        this.scheduleWorkspaceUpdate(true)
+      );
+      this.surfaceObserver.observe(this.surface);
+    }
+    this.updateWorkspace(true);
+    if (this.document.draftWhiteboards?.length) {
+      window.requestAnimationFrame(() => this.toggleWhiteboard());
+    }
+  }
+
+  private createDocumentCanvas(host: HTMLElement, pageIndex?: number): InkCanvas {
+    const ink = new InkCanvas({
+      pageIndex,
+      isolatePage: true,
       getDocument: () => this.document as AnnotationDocument,
-      getTool: () => this.currentTool,
+      getTool: () => this.changingPages ? "hand" : this.currentTool,
       getColor: () => this.currentColor,
       getSize: () => this.toolSizes[this.currentTool],
       getEraserSize: () => this.toolSizes.eraser,
@@ -223,6 +276,7 @@ export class MarkdownAnnotationView extends ItemView {
       onDocumentChange: (next, renderCanvas) =>
         this.handleDocumentChange(next, renderCanvas, false),
       onActivate: () => {
+        this.activeBlankPage = pageIndex ?? null;
         if (this.activeInkTarget === "document") {
           return;
         }
@@ -239,24 +293,168 @@ export class MarkdownAnnotationView extends ItemView {
       onClipboardChange: (available) => this.annotationToolbar?.setPasteEnabled(available),
       loadImageAsset: (path) => readImageAsset(this.app, path)
     });
-    this.surface.append(
-      this.inkCanvas.canvas,
-      this.inkCanvas.liveCanvas,
-      this.inkCanvas.shapeControls
-    );
-    if (typeof ResizeObserver !== "undefined") {
-      this.surfaceObserver = new ResizeObserver(() =>
-        this.scheduleWorkspaceUpdate(true)
-      );
-      this.surfaceObserver.observe(this.surface);
+    host.append(ink.canvas, ink.liveCanvas, ink.shapeControls);
+    return ink;
+  }
+
+  private syncBlankPages(): void {
+    if (!this.document || !this.blankPageHost) return;
+    const pages = notePageOrder(this.document, 1).slice(1);
+    if (pages.join(",") === [...this.blankPageElements.keys()].join(",")) return;
+    this.blankObserver?.disconnect();
+    for (const [id, ink] of this.blankCanvases) {
+      this.blankHistories.set(id, ink.getHistoryState());
+      ink.destroy();
     }
-    this.updateWorkspace(true);
-    if (this.document.draftWhiteboards?.length) {
-      window.requestAnimationFrame(() => this.toggleWhiteboard());
+    this.blankCanvases.clear();
+    for (const id of this.blankHistories.keys()) if (!pages.includes(id)) this.blankHistories.delete(id);
+    this.blankPageElements.clear();
+    this.blankPageHost.empty();
+    this.blankObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const id = Number((entry.target as HTMLElement).dataset.page);
+        if (entry.isIntersecting) this.mountBlankCanvas(id);
+        else if (!this.blankCanvases.get(id)?.isInteracting()) {
+          const ink = this.blankCanvases.get(id);
+          if (ink) {
+            this.blankHistories.set(id, ink.getHistoryState());
+            ink.destroy();
+            ink.canvas.remove();
+            this.blankCanvases.delete(id);
+          }
+        }
+      }
+    }, { root: this.scrollContainer, rootMargin: "100% 0px" });
+    for (const id of pages) {
+      const metadata = this.document.blankPages!.find(page => page.pageIndex === id)!;
+      const page = document.createElement("div");
+      page.className = "hand-note-markdown-blank-page";
+      page.dataset.page = String(id);
+      page.style.aspectRatio = `${metadata.width} / ${metadata.height}`;
+      const remove = createIconButton("trash-2", t("删除新增页"));
+      remove.classList.add("hand-note-markdown-page-delete");
+      remove.addEventListener("click", () => void this.removeBlankPage(id));
+      page.append(remove);
+      page.addEventListener("contextmenu", event => {
+        if ((event.target as Element).closest("button")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.pageMenu?.hide();
+        const menu = new Menu();
+        menu.addItem(item => item.setTitle(t("删除新增页")).setIcon("trash-2")
+          .onClick(() => void this.removeBlankPage(id)));
+        this.pageMenu = menu;
+        menu.showAtPosition({ x: event.clientX, y: event.clientY });
+      });
+      this.blankPageHost.append(page);
+      this.blankPageElements.set(id, page);
+      this.blankObserver.observe(page);
     }
+    if (this.activeBlankPage !== null && !pages.includes(this.activeBlankPage)) this.activeBlankPage = null;
+  }
+
+  private mountBlankCanvas(pageIndex: number): void {
+    const host = this.blankPageElements.get(pageIndex);
+    if (!host || this.blankCanvases.has(pageIndex)) return;
+    const ink = this.createDocumentCanvas(host, pageIndex);
+    const history = this.blankHistories.get(pageIndex);
+    if (history) ink.restoreHistoryState(history);
+    this.blankCanvases.set(pageIndex, ink);
+    ink.render();
+  }
+
+  private async addBlankPage(): Promise<void> {
+    if (!this.document || !this.sourceFile || this.changingPages || this.currentInkCanvas()?.isInteracting()) return;
+    if (this.whiteboard) { new Notice(t("请先保存或关闭临时白板，再新增空白页")); return; }
+    this.changingPages = true;
+    const file = this.sourceFile;
+    try {
+      const action = await new Promise<MarkdownPageAction>(resolve => {
+        this.pageActionModal = new MarkdownPageModal(this.app, resolve);
+        this.pageActionModal.open();
+      });
+      this.pageActionModal = null;
+      if (this.sourceFile !== file || !this.document || action === "cancel") return;
+      if (action === "edit") { await this.editSource(); return; }
+      this.flushInkChanges();
+      const source = this.document, next = cloneDocument(source);
+      const order = notePageOrder(next, 1);
+      const page = insertBlankPage(next, 1, order[order.length - 1], 595, 842);
+      if (!page) { new Notice(t("空白页数量已达上限")); return; }
+      const layer = createLayer(t("空白页 {0}", page.pageIndex - 1));
+      layer.blankPageIndex = page.pageIndex;
+      next.layers.push(layer);
+      next.activeLayerId = layer.id;
+      this.cancelScheduledSave();
+      this.annotationToolbar?.setSaveStatus("saving");
+      await saveAnnotation(this.app, file, next);
+      if (this.document !== source || this.sourceFile !== file) return;
+      this.document = next;
+      this.inkCanvas?.resetHistory();
+      for (const ink of this.blankCanvases.values()) ink.resetHistory();
+      this.blankHistories.clear();
+      this.layerPanel?.setDocument(next);
+      this.syncBlankPages();
+      this.activeBlankPage = page.pageIndex;
+      this.mountBlankCanvas(page.pageIndex);
+      this.blankPageElements.get(page.pageIndex)?.scrollIntoView({ block: "start" });
+      this.annotationToolbar?.setSaveStatus("saved");
+    } catch (error) {
+      console.error("HandLayers: failed to insert Markdown blank page", error);
+      this.annotationToolbar?.setSaveStatus("error");
+      new Notice(t("新增空白页失败，请重试"));
+    } finally { this.changingPages = false; }
+  }
+
+  private async removeBlankPage(pageIndex: number): Promise<void> {
+    if (!this.document || !this.sourceFile || this.changingPages || this.whiteboard ||
+      this.currentInkCanvas()?.isInteracting() || !this.document.blankPages?.some(page => page.pageIndex === pageIndex)) return;
+    this.changingPages = true;
+    const file = this.sourceFile;
+    try {
+      const confirmed = await new Promise<boolean>(resolve => {
+        this.pageDeleteModal = new PageDeleteModal(this.app, resolve, true);
+        this.pageDeleteModal.open();
+      });
+      this.pageDeleteModal = null;
+      if (!confirmed || !this.document || this.sourceFile !== file) return;
+      this.flushInkChanges();
+      const source = this.document, next = cloneDocument(source);
+      if (!deleteBlankPage(next, 1, pageIndex)) return;
+      next.layers = next.layers.filter(layer => layer.blankPageIndex !== pageIndex ||
+        layer.strokes.length > 0 || (layer.images?.length ?? 0) > 0 || layer.whiteboard);
+      getActiveLayer(next);
+      this.cancelScheduledSave();
+      await saveAnnotation(this.app, file, next);
+      if (this.document !== source || this.sourceFile !== file) return;
+      this.inkCanvas?.resetHistory();
+      for (const ink of this.blankCanvases.values()) ink.resetHistory();
+      this.blankHistories.clear();
+      this.document = next;
+      this.activeBlankPage = null;
+      this.layerPanel?.setDocument(next);
+      this.syncBlankPages();
+      this.inkCanvas?.render();
+      this.annotationToolbar?.setSaveStatus("saved");
+    } catch (error) {
+      console.error("HandLayers: failed to delete Markdown blank page", error);
+      this.annotationToolbar?.setSaveStatus("error");
+      new Notice(t("删除新增页失败，已保留页面，请重试"));
+    } finally { this.changingPages = false; }
   }
 
   private async releaseCurrentFile(): Promise<void> {
+    this.pageActionModal?.close();
+    this.pageActionModal = null;
+    this.pageDeleteModal?.close();
+    this.pageMenu?.hide();
+    this.blankObserver?.disconnect();
+    this.blankObserver = null;
+    for (const ink of this.blankCanvases.values()) ink.destroy();
+    this.blankCanvases.clear();
+    this.blankHistories.clear();
+    this.blankPageElements.clear();
+    this.activeBlankPage = null;
     this.cancelImagePick?.();
     this.cancelImagePick = null;
     this.imagePickActive = false;
@@ -293,7 +491,10 @@ export class MarkdownAnnotationView extends ItemView {
   }
 
   private buildToolbar(): void {
+    const addPageButton = createIconButton("file-plus-2", t("新增空白页"));
+    addPageButton.addEventListener("click", () => void this.addBlankPage());
     this.annotationToolbar = new AnnotationToolbar({
+      leadingControls: [addPageButton],
       initialTool: this.currentTool,
       initialColor: this.currentColor,
       initialPressureEnabled: this.pressureEnabled,
@@ -381,7 +582,9 @@ export class MarkdownAnnotationView extends ItemView {
     this.markdownBody = document.createElement("div");
     this.markdownBody.className = "hand-note-markdown-body markdown-preview-view";
     this.surface.append(this.markdownBody);
-    this.scrollContainer.append(this.surface);
+    this.blankPageHost = document.createElement("div");
+    this.blankPageHost.className = "hand-note-markdown-pages";
+    this.scrollContainer.append(this.surface, this.blankPageHost);
     this.contentEl.append(this.scrollContainer);
   }
 
@@ -409,6 +612,7 @@ export class MarkdownAnnotationView extends ItemView {
     this.currentTool = tool;
     this.annotationToolbar?.setTool(tool);
     this.inkCanvas?.updateInputMode();
+    for (const ink of this.blankCanvases.values()) ink.updateInputMode();
     this.whiteboard?.updateInputMode();
   }
 
@@ -620,7 +824,10 @@ export class MarkdownAnnotationView extends ItemView {
       this.layerPanel?.setDocument(document);
     }
     if (renderCanvas) {
+      if (!syncLayers) this.layerPanel?.setDocument(document);
+      this.syncBlankPages();
       this.inkCanvas?.render();
+      for (const ink of this.blankCanvases.values()) ink.render();
     }
     this.scheduleSave();
   }
@@ -646,7 +853,14 @@ export class MarkdownAnnotationView extends ItemView {
     }
   }
 
-  private async flushSave(): Promise<void> {
+  private flushInkChanges(): void {
+    this.inkCanvas?.flushPendingChanges();
+    for (const ink of this.blankCanvases.values()) ink.flushPendingChanges();
+    this.whiteboard?.inkCanvas.flushPendingChanges();
+  }
+
+  private async flushSave(): Promise<boolean> {
+    this.flushInkChanges();
     if (this.saveTimer !== null) {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
@@ -654,16 +868,18 @@ export class MarkdownAnnotationView extends ItemView {
     const sourceFile = this.sourceFile;
     const document = this.document;
     if (!sourceFile || !document) {
-      return;
+      return false;
     }
 
     this.annotationToolbar?.setSaveStatus("saving");
     try {
       await saveAnnotation(this.app, sourceFile, document);
       this.annotationToolbar?.setSaveStatus("saved");
+      return true;
     } catch (error) {
       console.error("Hand Note Layers: failed to save Markdown annotation", error);
       this.annotationToolbar?.setSaveStatus("error");
+      return false;
     }
   }
 
@@ -704,6 +920,11 @@ export class MarkdownAnnotationView extends ItemView {
       layer.opacity = layer.lastNonZeroOpacity ?? 1;
     }
     this.document.activeLayerId = layerId;
+    if (layer.blankPageIndex && this.blankPageElements.has(layer.blankPageIndex)) {
+      this.activeBlankPage = layer.blankPageIndex;
+      this.mountBlankCanvas(layer.blankPageIndex);
+      this.blankPageElements.get(layer.blankPageIndex)?.scrollIntoView({ block: "start" });
+    }
     this.handleDocumentChange(this.document);
   }
 
@@ -772,10 +993,12 @@ export class MarkdownAnnotationView extends ItemView {
     if (this.activeInkTarget === "whiteboard" && this.whiteboard) {
       return this.whiteboard.inkCanvas;
     }
-    return this.inkCanvas;
+    if (this.activeBlankPage !== null) this.mountBlankCanvas(this.activeBlankPage);
+    return this.activeBlankPage === null ? this.inkCanvas : this.blankCanvases.get(this.activeBlankPage) ?? this.inkCanvas;
   }
 
   private toggleWhiteboard(): void {
+    this.activeBlankPage = null;
     if (this.whiteboard) {
       const editing = !this.whiteboard.isEditing();
       this.whiteboard.setEditing(editing);
@@ -1007,6 +1230,19 @@ export class MarkdownAnnotationView extends ItemView {
       this.workspaceFrame = window.requestAnimationFrame(() => {
         this.workspaceFrame = null;
         this.inkCanvas?.syncInteractionGeometry();
+        for (const ink of this.blankCanvases.values()) ink.syncInteractionGeometry();
+        if (this.activeInkTarget === "document") {
+          const center = this.scrollContainer.getBoundingClientRect().top + this.scrollContainer.clientHeight / 2;
+          let nearest: number | null = null;
+          let distance = Math.abs(this.surface.getBoundingClientRect().bottom - center);
+          if (center <= this.surface.getBoundingClientRect().bottom) distance = 0;
+          for (const [id, page] of this.blankPageElements) {
+            const rect = page.getBoundingClientRect();
+            const next = Math.max(rect.top - center, center - rect.bottom, 0);
+            if (next < distance) { distance = next; nearest = id; }
+          }
+          this.activeBlankPage = nearest;
+        }
         if (this.viewportOutsideWorkspace()) {
           this.updateWorkspace(true);
         }

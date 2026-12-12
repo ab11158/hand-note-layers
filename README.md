@@ -35,6 +35,25 @@ supported through the funding link shown in the plugin directory and manifest.
 
 ## Release notes
 
+### 0.13.3
+
+- Add a pinned insert-page button to Markdown annotation views. Every click asks
+  whether to edit the original note, insert a blank handwriting page, or cancel.
+- Append A4 blank pages below the Markdown body, with a dedicated layer for each
+  insertion. Page IDs, ink and layer links survive save/reopen; source text stays
+  unchanged. Pages have a delete button and a right-click delete menu with confirmation.
+  Inserting or deleting pages resets this note's undo history; normal ink still
+  supports undo/redo. Page structure changes themselves are not undoable.
+- Add "Edit original" to the Markdown layer panel, view header and pane menu.
+  Save annotations before switching the same tab to the native Markdown editor.
+- Show (.md) or (.pdf) alongside annotation titles. Single-layer notes still hide
+  the title dropdown; original editing remains available from the pane menu.
+- Export Markdown blank pages as a separate PDF alongside existing note exports
+  and inside layer ZIP packages. This PDF contains added pages, not the Markdown
+  body. Fix layer ZIP export for ordinary layers without whiteboards.
+- Browser checks cover insertion choices, Pencil ink, page isolation, save/reopen,
+  deletion and export. Native Obsidian and real iPad/Pencil testing remain pending.
+
 ### 0.13.2
 
 - Keep the title layer dropdown immediately below its arrow, outside transformed

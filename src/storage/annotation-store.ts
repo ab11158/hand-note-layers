@@ -103,6 +103,8 @@ function migrateDocument(value: unknown, sourcePath: string): AnnotationDocument
       lastNonZeroOpacity:
         layer.lastNonZeroOpacity ?? ((layer.opacity ?? 1) > 0 ? layer.opacity ?? 1 : 1),
       whiteboard: layer.whiteboard,
+      blankPageIndex: Number.isSafeInteger(layer.blankPageIndex) && (layer.blankPageIndex ?? 0) > 1
+        ? layer.blankPageIndex : undefined,
       images: Array.isArray(layer.images)
         ? (layer.images
             .map((image) => migrateImage(image))

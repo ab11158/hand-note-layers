@@ -61,6 +61,7 @@ export interface InkCanvasOptions {
   onClipboardChange?: (available: boolean) => void;
   loadImageAsset?: (path: string) => Promise<ArrayBuffer>;
   pageIndex?: number;
+  isolatePage?: boolean;
 }
 
 export interface InkCanvasHistoryState {
@@ -1614,7 +1615,7 @@ export class InkCanvas {
     const layer = getActiveLayer(this.options.getDocument());
     const strokes = layer.strokes.filter(
       (stroke) =>
-        this.options.pageIndex === undefined ||
+        (!this.options.isolatePage && this.options.pageIndex === undefined) ||
         stroke.pageIndex === this.options.pageIndex
     );
     if (strokes.length === 0) {
@@ -1649,6 +1650,11 @@ export class InkCanvas {
   resetHistory(): void {
     this.undoStack = [];
     this.redoStack = [];
+  }
+
+  flushPendingChanges(): void {
+    this.finalizeActiveStroke();
+    this.flushDocumentPublish();
   }
 
   getHistoryState(): InkCanvasHistoryState {
@@ -1739,9 +1745,10 @@ export class InkCanvas {
 
     this.pushHistory(document);
     this.cancelSelection();
-    this.detachConnectionsToDeleted(document, new Set(layer.strokes.map((stroke) => stroke.id)));
-    layer.strokes = [];
-    layer.images = [];
+    const removed = layer.strokes.filter(stroke => !this.options.isolatePage || stroke.pageIndex === this.options.pageIndex);
+    this.detachConnectionsToDeleted(document, new Set(removed.map(stroke => stroke.id)));
+    layer.strokes = this.options.isolatePage ? layer.strokes.filter(stroke => stroke.pageIndex !== this.options.pageIndex) : [];
+    layer.images = this.options.isolatePage ? layer.images?.filter(image => image.pageIndex !== this.options.pageIndex) : [];
     this.options.onDocumentChange(document);
   }
 
@@ -1787,7 +1794,7 @@ export class InkCanvas {
       if (layer.whiteboard) {
         const bounds = layer.whiteboard.bounds;
         if (
-          bounds.pageIndex !== undefined &&
+          (this.options.isolatePage || bounds.pageIndex !== undefined) &&
           this.options.pageIndex !== bounds.pageIndex
         ) {
           this.context.restore();
@@ -1804,7 +1811,7 @@ export class InkCanvas {
         this.context.fillRect(left, top, width, height);
       }
       for (const image of layer.images ?? []) {
-        if (this.options.pageIndex !== undefined && image.pageIndex !== this.options.pageIndex) {
+        if ((this.options.isolatePage || this.options.pageIndex !== undefined) && image.pageIndex !== this.options.pageIndex) {
           continue;
         }
         this.drawImageObject(image, viewport);
@@ -1813,7 +1820,7 @@ export class InkCanvas {
         if (stroke === this.activeStroke && this.isLiveStroke(stroke)) {
           continue;
         }
-        if (this.options.pageIndex !== undefined && stroke.pageIndex !== this.options.pageIndex) {
+        if ((this.options.isolatePage || this.options.pageIndex !== undefined) && stroke.pageIndex !== this.options.pageIndex) {
           continue;
         }
         if (!this.strokeIntersectsViewport(stroke, viewport)) {
@@ -4027,7 +4034,7 @@ export class InkCanvas {
     for (let index = layer.strokes.length - 1; index >= 0; index -= 1) {
       const stroke = layer.strokes[index];
       if (
-        this.options.pageIndex !== undefined &&
+        (this.options.isolatePage || this.options.pageIndex !== undefined) &&
         stroke.pageIndex !== this.options.pageIndex
       ) {
         continue;
@@ -5082,7 +5089,7 @@ export class InkCanvas {
     let selectedBounds: SelectionBounds | null = null;
     for (const stroke of layer.strokes) {
       if (
-        this.options.pageIndex !== undefined &&
+        (this.options.isolatePage || this.options.pageIndex !== undefined) &&
         stroke.pageIndex !== this.options.pageIndex
       ) {
         continue;
@@ -5311,7 +5318,7 @@ export class InkCanvas {
         layer.opacity > 0 &&
         layer.strokes.some(
           (stroke) =>
-            this.options.pageIndex === undefined ||
+            (!this.options.isolatePage && this.options.pageIndex === undefined) ||
             stroke.pageIndex === this.options.pageIndex
         )
     );

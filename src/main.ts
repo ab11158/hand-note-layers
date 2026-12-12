@@ -298,7 +298,7 @@ export default class HandNoteLayersPlugin extends Plugin {
           onAddLayer: noop, onDeleteLayer: noop, onSelectLayer: noop, onEditWhiteboard: noop,
           onRenameLayer: noop, onToggleVisibility: noop, onOpacityChange: noop, onMoveLayer: noop, onClose: noop
         });
-        panel.attachTitle(leaf.view.containerEl, undefined, async () => {
+        panel.attachTitle(leaf.view.containerEl, () => `${file.basename}（.${file.extension}）`, async () => {
           try {
             if (leaf.getViewState().state?.file !== file.path || leaf.view !== sourceView) return;
             const type = file.extension === "pdf" ? PDF_ANNOTATION_VIEW_TYPE : MARKDOWN_ANNOTATION_VIEW_TYPE;

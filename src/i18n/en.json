@@ -259,5 +259,10 @@
   "删除新增页": "Delete inserted page",
   "删除此新增页及其全部图层标注？此操作不可撤销，并将清空本笔记的撤销历史。原 PDF 不变。": "Delete this inserted page and all annotations on it? This cannot be undone and clears this note's undo history. The original PDF is unchanged.",
   "删除新增页失败，已保留页面，请重试": "Could not delete the inserted page. The page has been kept; please try again.",
-  "新增页已删除，请重新打开笔记刷新显示": "The inserted page was deleted. Reopen the note to refresh the display."
+  "新增页已删除，请重新打开笔记刷新显示": "The inserted page was deleted. Reopen the note to refresh the display.",
+  "删除此新增页及其全部图层标注？此操作不可撤销，并将清空本笔记的撤销历史。原 Markdown 不变。": "Delete this inserted page and all annotations on it? This cannot be undone and clears this note's undo history. The original Markdown is unchanged.",
+  "此笔记为 Markdown（.md）格式。可编辑原文增加文字、图片，也可新增空白页，在独立图层上手写或绘图。": "This note is in Markdown (.md) format. Edit the original to add text or images, or insert a blank page to write or draw on a separate annotation layer.",
+  "编辑原文": "Edit original",
+  "无法打开原文，请重试": "Could not open the original note. Please try again.",
+  "空白页 {0}": "Blank page {0}"
 }

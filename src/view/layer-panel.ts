@@ -13,6 +13,7 @@ export interface LayerPanelCallbacks {
   onMoveLayer: (layerId: string, direction: -1 | 1) => void;
   onClose: () => void;
   onReveal?: () => Promise<void>;
+  onOpenSource?: () => void;
 }
 
 export class LayerPanel {
@@ -200,6 +201,14 @@ export class LayerPanel {
 
   private render(): void {
     this.list.empty();
+
+    if (this.callbacks.onOpenSource) {
+      const edit = createIconButton("file-pen-line", t("编辑原文"));
+      edit.classList.add("hand-note-layer-source");
+      edit.append(document.createTextNode(t("编辑原文")));
+      edit.addEventListener("click", () => { this.toggle(false); this.callbacks.onOpenSource?.(); });
+      this.list.append(edit);
+    }
 
     for (let index = this.annotationDocument.layers.length - 1; index >= 0; index -= 1) {
       const layer = this.annotationDocument.layers[index];

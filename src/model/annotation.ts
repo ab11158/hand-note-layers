@@ -172,6 +172,7 @@ export interface AnnotationLayer {
   visible: boolean;
   opacity: number;
   lastNonZeroOpacity?: number;
+  blankPageIndex?: number;
   strokes: AnnotationStroke[];
   images?: AnnotationImage[];
   whiteboard?: {
