@@ -35,6 +35,15 @@ supported through the funding link shown in the plugin directory and manifest.
 
 ## Release notes
 
+### 0.13.2
+
+- Keep the title layer dropdown immediately below its arrow, outside transformed
+  or clipped view containers, and update its position on scroll and resize.
+- Pin the PDF insert-blank-page button at the left edge of the toolbar so it
+  remains available when the other tools scroll horizontally.
+- Browser regression checks, type checking and production build passed. Native
+  Obsidian and real iPad/Pencil acceptance remain outstanding.
+
 ### 0.13.1
 
 - Right-click a PDF page or hold a finger still for 650 ms to open its page menu.
