@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { App, Modal, Notice, setIcon } from "obsidian";
 import {
   ImageOperation,
@@ -203,48 +204,48 @@ export class ImageProcessingEditor extends Modal {
     this.contentEl.classList.add("hand-note-image-editor");
     const toolbar = this.contentEl.createDiv({ cls: "hand-note-image-editor-toolbar" });
     toolbar.append(
-      this.button("mouse-pointer-2", "智能选区", () => this.setMode("select")),
+      this.button("mouse-pointer-2", t("智能选区"), () => this.setMode("select")),
       this.selectionToolControl(),
-      this.button("plus", "增加选区", () => {
+      this.button("plus", t("增加选区"), () => {
         this.selectionMode = "add";
         this.setMode(ImageProcessingEditor.lastSelectionTool);
       }),
-      this.button("minus", "减少选区", () => {
+      this.button("minus", t("减少选区"), () => {
         this.selectionMode = "subtract";
         this.setMode(ImageProcessingEditor.lastSelectionTool);
       }),
-      this.button("refresh-cw", "反向选区", () => this.invertMask()),
-      this.button("x", "清除选区", () => this.clearMask()),
-      this.button("paint-bucket", "填充颜色", () => this.fillSelection()),
-      this.button("paintbrush", "清理笔", () => this.setMode("cleanup")),
-      this.button("sparkles", "受控除噪", () => this.denoise()),
-      this.button("crop", "按选区裁剪", () => this.cropToSelection()),
-      this.button("rotate-ccw", "向左旋转", () => this.rotate(-90)),
-      this.button("rotate-cw", "向右旋转", () => this.rotate(90)),
-      this.button("flip-horizontal-2", "水平翻转", () => this.flip("horizontal")),
-      this.button("flip-vertical-2", "垂直翻转", () => this.flip("vertical")),
-      this.button("scan", "四角透视", () => this.setMode("perspective")),
-      this.button("undo-2", "撤销", () => this.undo()),
-      this.button("redo-2", "重做", () => this.redo())
+      this.button("refresh-cw", t("反向选区"), () => this.invertMask()),
+      this.button("x", t("清除选区"), () => this.clearMask()),
+      this.button("paint-bucket", t("填充颜色"), () => this.fillSelection()),
+      this.button("paintbrush", t("清理笔"), () => this.setMode("cleanup")),
+      this.button("sparkles", t("受控除噪"), () => this.denoise()),
+      this.button("crop", t("按选区裁剪"), () => this.cropToSelection()),
+      this.button("rotate-ccw", t("向左旋转"), () => this.rotate(-90)),
+      this.button("rotate-cw", t("向右旋转"), () => this.rotate(90)),
+      this.button("flip-horizontal-2", t("水平翻转"), () => this.flip("horizontal")),
+      this.button("flip-vertical-2", t("垂直翻转"), () => this.flip("vertical")),
+      this.button("scan", t("四角透视"), () => this.setMode("perspective")),
+      this.button("undo-2", t("撤销"), () => this.undo()),
+      this.button("redo-2", t("重做"), () => this.redo())
     );
 
     const settings = this.contentEl.createDiv({ cls: "hand-note-image-editor-settings" });
     settings.append(
-      this.range("容差", 0, 100, this.tolerance, (value) => (this.tolerance = value)),
-      this.range("笔刷", 2, 80, this.brushRadius, (value) => (this.brushRadius = value)),
-      this.range("羽化", 0, 12, this.feather, (value) => (this.feather = value)),
-      this.range("拉直角度", -15, 15, this.straightenDegrees, (value) => (this.straightenDegrees = value)),
-      this.checkbox("连续区域", this.contiguous, (value) => (this.contiguous = value)),
-      this.checkbox("显示选区", this.maskVisible, (value) => {
+      this.range(t("容差"), 0, 100, this.tolerance, (value) => (this.tolerance = value)),
+      this.range(t("笔刷"), 2, 80, this.brushRadius, (value) => (this.brushRadius = value)),
+      this.range(t("羽化"), 0, 12, this.feather, (value) => (this.feather = value)),
+      this.range(t("拉直角度"), -15, 15, this.straightenDegrees, (value) => (this.straightenDegrees = value)),
+      this.checkbox(t("连续区域"), this.contiguous, (value) => (this.contiguous = value)),
+      this.checkbox(t("显示选区"), this.maskVisible, (value) => {
         this.maskVisible = value;
         this.render();
       }),
-      this.colorInput("填充色", this.fillColor, (value) => (this.fillColor = value)),
+      this.colorInput(t("填充色"), this.fillColor, (value) => (this.fillColor = value)),
       this.maskColorControl(),
-      this.button("expand", "扩大 1px", () => this.morphMask(1, true)),
-      this.button("shrink", "收缩 1px", () => this.morphMask(1, false)),
-      this.button("wand-sparkles", "平滑", () => this.smoothMask()),
-      this.button("baseline", "应用文字拉直", () => this.straighten())
+      this.button("expand", t("扩大 1px"), () => this.morphMask(1, true)),
+      this.button("shrink", t("收缩 1px"), () => this.morphMask(1, false)),
+      this.button("wand-sparkles", t("平滑"), () => this.smoothMask()),
+      this.button("baseline", t("应用文字拉直"), () => this.straighten())
     );
     const stage = this.contentEl.createDiv({ cls: "hand-note-image-editor-stage" });
     stage.append(this.preview);
@@ -255,16 +256,16 @@ export class ImageProcessingEditor extends Modal {
 
     const footer = this.contentEl.createDiv({ cls: "hand-note-image-editor-footer" });
     footer.append(
-      this.button("eye", "按住查看原图", () => undefined, (button) => {
+      this.button("eye", t("按住查看原图"), () => undefined, (button) => {
         button.addEventListener("pointerdown", () => {
           this.context.drawImage(this.source, 0, 0, this.preview.width, this.preview.height);
         });
         button.addEventListener("pointerup", () => this.render());
         button.addEventListener("pointercancel", () => this.render());
       }),
-      this.button("rotate-ccw", "重置", () => this.reset()),
-      this.button("x", "取消", () => this.finish(null)),
-      this.button("check", "应用", () => void this.apply())
+      this.button("rotate-ccw", t("重置"), () => this.reset()),
+      this.button("x", t("取消"), () => this.finish(null)),
+      this.button("check", t("应用"), () => void this.apply())
     );
     this.render();
   }
@@ -305,7 +306,7 @@ export class ImageProcessingEditor extends Modal {
   private selectionToolControl(): HTMLElement {
     const wrapper = document.createElement("div");
     wrapper.className = "hand-note-image-popover-control";
-    const button = this.button("scan-line", "选区方式（单击使用上次方式，双击选择）", () => undefined);
+    const button = this.button("scan-line", t("选区方式（单击使用上次方式，双击选择）"), () => undefined);
     const menu = document.createElement("div");
     menu.className = "hand-note-image-popover";
     menu.hidden = true;
@@ -320,9 +321,9 @@ export class ImageProcessingEditor extends Modal {
       this.setMode(tool);
     };
     menu.append(
-      this.button("maximize", "全选", () => choose("all")),
-      this.button("square-dashed", "框选", () => choose("rectangle")),
-      this.button("lasso", "自由套索", () => choose("free"))
+      this.button("maximize", t("全选"), () => choose("all")),
+      this.button("square-dashed", t("框选"), () => choose("rectangle")),
+      this.button("lasso", t("自由套索"), () => choose("free"))
     );
     button.addEventListener("click", () => {
       if (this.selectionClickTimer !== null) {
@@ -344,7 +345,7 @@ export class ImageProcessingEditor extends Modal {
   private maskColorControl(): HTMLElement {
     const wrapper = document.createElement("div");
     wrapper.className = "hand-note-image-popover-control";
-    const button = this.button("layers", "遮挡色", () => {
+    const button = this.button("layers", t("遮挡色"), () => {
       menu.hidden = !menu.hidden;
     });
     button.style.setProperty("--hand-note-mask-color", this.sourceMaskColor);
@@ -361,16 +362,16 @@ export class ImageProcessingEditor extends Modal {
     };
     const custom = document.createElement("label");
     custom.className = "hand-note-image-mask-custom";
-    custom.append(document.createTextNode("自定义"));
+    custom.append(document.createTextNode(t("自定义")));
     const color = document.createElement("input");
     color.type = "color";
     color.value = this.sourceMaskColor;
     color.addEventListener("input", () => applyColor(color.value));
     custom.append(color);
     menu.append(
-      this.button("wand-sparkles", "自动背景色", () => applyColor(this.automaticMaskColor)),
-      this.button("square", "白色", () => applyColor("#ffffff")),
-      this.button("eye-off", "透明（关闭遮挡）", () => {
+      this.button("wand-sparkles", t("自动背景色"), () => applyColor(this.automaticMaskColor)),
+      this.button("square", t("白色"), () => applyColor("#ffffff")),
+      this.button("eye-off", t("透明（关闭遮挡）"), () => {
         this.sourceMaskEnabled = false;
         button.classList.add("is-mask-disabled");
         menu.hidden = true;
@@ -434,14 +435,14 @@ export class ImageProcessingEditor extends Modal {
     this.preview.dataset.mode = mode;
     new Notice(
       mode === "select"
-        ? "点击图片中的颜色进行智能选区"
+        ? t("点击图片中的颜色进行智能选区")
         : mode === "rectangle"
-          ? "用 Apple Pencil 拖动矩形选区"
+          ? t("用 Apple Pencil 拖动矩形选区")
           : mode === "free"
-            ? "用 Apple Pencil 绘制自由套索"
+            ? t("用 Apple Pencil 绘制自由套索")
         : mode === "perspective"
-          ? "拖动四个角点，完成后再次点击四角透视"
-          : "在图片上拖动进行处理",
+          ? t("拖动四个角点，完成后再次点击四角透视")
+          : t("在图片上拖动进行处理"),
       2600
     );
   }
@@ -763,7 +764,7 @@ export class ImageProcessingEditor extends Modal {
 
   private fillSelection(): void {
     if (!this.mask.some((value) => value > 0)) {
-      new Notice("请先建立选区");
+      new Notice(t("请先建立选区"));
       return;
     }
     this.snapshot();
@@ -811,7 +812,7 @@ export class ImageProcessingEditor extends Modal {
 
   private denoise(): void {
     if (!this.mask.some((value) => value > 0)) {
-      new Notice("请先选中需要检查的背景区域");
+      new Notice(t("请先选中需要检查的背景区域"));
       return;
     }
     this.snapshot();
@@ -864,7 +865,7 @@ export class ImageProcessingEditor extends Modal {
       maxY = Math.max(maxY, y);
     }
     if (maxX < minX || maxY < minY) {
-      new Notice("请先建立用于裁剪的选区");
+      new Notice(t("请先建立用于裁剪的选区"));
       return;
     }
     this.snapshot();

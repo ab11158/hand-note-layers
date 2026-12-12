@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import {
   ItemView,
   MarkdownRenderer,
@@ -120,7 +121,7 @@ export class MarkdownAnnotationView extends ItemView {
   }
 
   getDisplayText(): string {
-    return this.sourceFile?.basename ?? "手写标注";
+    return this.sourceFile?.basename ?? t("手写标注");
   }
 
   getIcon(): string {
@@ -149,9 +150,10 @@ export class MarkdownAnnotationView extends ItemView {
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
-    await super.setState(state, result);
     const filePath = this.readFilePath(state);
     await this.openFile(filePath);
+    await super.setState(state, result);
+    this.layerPanel?.attachTitle(this.containerEl);
   }
 
   private readFilePath(state: unknown): string | null {
@@ -169,13 +171,13 @@ export class MarkdownAnnotationView extends ItemView {
     this.contentEl.classList.add("hand-note-view");
 
     if (!filePath) {
-      this.contentEl.createEl("p", { text: "没有可标注的 Markdown 文件。" });
+      this.contentEl.createEl("p", { text: t("没有可标注的 Markdown 文件。") });
       return;
     }
 
     const file = this.app.vault.getAbstractFileByPath(filePath);
     if (!(file instanceof TFile) || file.extension !== "md") {
-      this.contentEl.createEl("p", { text: "无法找到源文件。" });
+      this.contentEl.createEl("p", { text: t("无法找到源文件。") });
       return;
     }
 
@@ -184,6 +186,7 @@ export class MarkdownAnnotationView extends ItemView {
     this.buildToolbar();
     this.buildMarkdownSurface();
     this.layerPanel = new LayerPanel(this.document, {
+      onReveal: () => this.app.workspace.revealLeaf(this.leaf),
       onAddLayer: () => this.addLayer(),
       onDeleteLayer: (layerId) => this.deleteLayer(layerId),
       onSelectLayer: (layerId) => this.selectLayer(layerId),
@@ -278,6 +281,7 @@ export class MarkdownAnnotationView extends ItemView {
     this.annotationToolbar?.destroy();
     this.inkCanvas = null;
     this.workspaceViewport = null;
+    this.layerPanel?.destroy();
     this.layerPanel = null;
     this.annotationToolbar = null;
     this.document = null;
@@ -352,7 +356,7 @@ export class MarkdownAnnotationView extends ItemView {
       onClear: () => this.currentInkCanvas()?.clearActiveLayer(),
       onSave: () => void this.flushSave(),
       onExport: (mode) => void this.exportDocument(mode),
-      exportPrimaryLabel: "当前笔记导出",
+      exportPrimaryLabel: t("当前笔记导出"),
       onLayers: () => {
         this.toggleLayerPanel(!this.layerPanel?.element.classList.contains("is-open"));
       }
@@ -417,7 +421,7 @@ export class MarkdownAnnotationView extends ItemView {
       return;
     }
     this.imagePickActive = true;
-    new Notice("请用 Apple Pencil 点选需要处理的图片；手指仍可滚动页面", 3200);
+    new Notice(t("请用 Apple Pencil 点选需要处理的图片；手指仍可滚动页面"), 3200);
     const imageElement = await this.selectMarkdownImage();
     this.imagePickActive = false;
     if (!imageElement) return;
@@ -483,10 +487,10 @@ export class MarkdownAnnotationView extends ItemView {
       const layer = getActiveLayer(this.document);
       layer.images = [...(layer.images ?? []), image];
       this.handleDocumentChange(this.document);
-      new Notice("已生成派生图片层；原 Markdown 图片未被修改", 4000);
+      new Notice(t("已生成派生图片层；原 Markdown 图片未被修改"), 4000);
     } catch (error) {
       console.error("HandLayers: failed to process Markdown image", error);
-      new Notice("图片读取或处理失败；网络图片可能不允许像素读取");
+      new Notice(t("图片读取或处理失败；网络图片可能不允许像素读取"));
     }
   }
 
@@ -536,7 +540,7 @@ export class MarkdownAnnotationView extends ItemView {
         if (selected) {
           finish(selected);
         } else {
-          new Notice("请点选页面中的图片，或按 Esc 取消", 2200);
+          new Notice(t("请点选页面中的图片，或按 Esc 取消"), 2200);
         }
       });
       overlay.addEventListener("pointermove", (event) => {
@@ -582,9 +586,9 @@ export class MarkdownAnnotationView extends ItemView {
       if (mode === "document") {
         const result = await exportCurrentAnnotation(this.app, this.sourceFile);
         const drafts = result.excludedDraftWhiteboards
-          ? `，已排除 ${result.excludedDraftWhiteboards} 个未保存白板`
+          ? t("，已排除 {0} 个未保存白板", result.excludedDraftWhiteboards)
           : "";
-        new Notice(`当前文件已导出到 ${result.directory}${drafts}`, 8000);
+        new Notice(t("当前文件已导出到 {0}{1}", result.directory, drafts), 8000);
         return;
       }
       const result = await exportLayerPackage(
@@ -593,12 +597,12 @@ export class MarkdownAnnotationView extends ItemView {
         cloneDocument(this.document)
       );
       const drafts = result.excludedDraftWhiteboards
-        ? `，已排除 ${result.excludedDraftWhiteboards} 个未保存白板`
+        ? t("，已排除 {0} 个未保存白板", result.excludedDraftWhiteboards)
         : "";
-      new Notice(`图层包已导出到 ${result.path}${drafts}`, 8000);
+      new Notice(t("图层包已导出到 {0}{1}", result.path, drafts), 8000);
     } catch (error) {
       console.error("Hand Note Layers: failed to export Markdown annotation", error);
-      new Notice("导出失败，请查看开发者控制台");
+      new Notice(t("导出失败，请查看开发者控制台"));
     }
   }
 
@@ -757,7 +761,7 @@ export class MarkdownAnnotationView extends ItemView {
   }
 
   private toggleLayerPanel(open: boolean): void {
-    this.layerPanel?.element.classList.toggle("is-open", open);
+    this.layerPanel?.toggle(open);
   }
 
   private currentInkCanvas(): InkCanvas | null {

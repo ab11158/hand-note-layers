@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { setIcon } from "obsidian";
 import { StrokePoint } from "../model/annotation";
 import type { InkCanvasViewport } from "./ink-canvas";
@@ -69,42 +70,42 @@ export class SelectionOverlay {
 
     this.menu = document.createElement("div");
     this.menu.className = "hand-note-selection-menu";
-    const duplicateButton = this.createButton("copy-plus", "复制");
+    const duplicateButton = this.createButton("copy-plus", t("复制"));
     duplicateButton.addEventListener("click", onDuplicate);
-    const copyButton = this.createButton("clipboard-copy", "拷贝");
+    const copyButton = this.createButton("clipboard-copy", t("拷贝"));
     copyButton.addEventListener("click", onCopy);
-    const cutButton = this.createButton("scissors", "剪切");
+    const cutButton = this.createButton("scissors", t("剪切"));
     cutButton.addEventListener("click", onCut);
-    this.pasteButton = this.createButton("clipboard-paste", "粘贴");
+    this.pasteButton = this.createButton("clipboard-paste", t("粘贴"));
     this.pasteButton.addEventListener("click", onPaste);
-    const deleteButton = this.createButton("trash-2", "删除");
+    const deleteButton = this.createButton("trash-2", t("删除"));
     deleteButton.addEventListener("click", onDelete);
-    const transformButton = this.createButton("move-diagonal-2", "调整大小与旋转");
+    const transformButton = this.createButton("move-diagonal-2", t("调整大小与旋转"));
     transformButton.addEventListener("click", () => {
       this.transformBox.classList.add("is-emphasized");
       window.setTimeout(() => this.transformBox.classList.remove("is-emphasized"), 900);
     });
-    const colorButton = this.createButton("palette", "颜色");
+    const colorButton = this.createButton("palette", t("颜色"));
     const colorInput = document.createElement("input");
     colorInput.type = "color";
     colorInput.className = "hand-note-selection-color-input";
-    colorInput.setAttribute("aria-label", "选择选区颜色");
+    colorInput.setAttribute("aria-label", t("选择选区颜色"));
     colorButton.addEventListener("click", () => colorInput.click());
     colorInput.addEventListener("input", () => onColor(colorInput.value));
-    const screenshotButton = this.createButton("camera", "截屏");
+    const screenshotButton = this.createButton("camera", t("截屏"));
     screenshotButton.addEventListener("click", onScreenshot);
     const operationButtons: Array<[string, string, SelectionOperation]> = [
-      ["lock", "锁定", "lock"],
-      ["unlock", "解锁", "unlock"]
+      ["lock", t("锁定"), "lock"],
+      ["unlock", t("解锁"), "unlock"]
     ];
     const objectButtons = operationButtons.map(([icon, label, operation]) => {
       const button = this.createButton(icon, label);
       button.addEventListener("click", () => onOperation(operation));
       return button;
     });
-    const selectAllButton = this.createButton("text-cursor-input", "全选");
+    const selectAllButton = this.createButton("text-cursor-input", t("全选"));
     selectAllButton.addEventListener("click", () => onEditText(true));
-    const fontButton = this.createButton("type", "字体");
+    const fontButton = this.createButton("type", t("字体"));
     this.fontControl = document.createElement("div");
     this.fontControl.className = "hand-note-selection-font-control";
     this.fontInput = document.createElement("input");
@@ -113,7 +114,7 @@ export class SelectionOverlay {
     this.fontInput.max = "144";
     this.fontInput.step = "1";
     this.fontInput.value = "24";
-    this.fontInput.setAttribute("aria-label", "文本字号");
+    this.fontInput.setAttribute("aria-label", t("文本字号"));
     const fontUnit = document.createElement("span");
     fontUnit.textContent = "px";
     this.fontControl.append(this.fontInput, fontUnit);
@@ -169,7 +170,7 @@ export class SelectionOverlay {
 
     this.transformBox = document.createElement("div");
     this.transformBox.className = "hand-note-selection-transform";
-    this.transformBox.setAttribute("aria-label", "移动、缩放或旋转选区");
+    this.transformBox.setAttribute("aria-label", t("移动、缩放或旋转选区"));
     this.transformBox.addEventListener("pointerdown", (event) => {
       if (event.target !== this.transformBox) {
         return;
@@ -182,7 +183,7 @@ export class SelectionOverlay {
       const button = document.createElement("button");
       button.type = "button";
       button.className = `hand-note-selection-handle is-${handle}`;
-      setControlTooltip(button, `缩放选区 ${handle}`);
+      setControlTooltip(button, t("缩放选区 {0}", handle));
       button.addEventListener("pointerdown", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -194,7 +195,7 @@ export class SelectionOverlay {
     rotateButton.type = "button";
     rotateButton.className = "hand-note-selection-handle is-rotate";
     setIcon(rotateButton, "rotate-cw");
-    setControlTooltip(rotateButton, "旋转选区");
+    setControlTooltip(rotateButton, t("旋转选区"));
     rotateButton.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       event.stopPropagation();

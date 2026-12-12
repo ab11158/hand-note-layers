@@ -1,5 +1,6 @@
 import { App, TFile, normalizePath } from "obsidian";
 import { readFunctionPlot } from "../model/geometry";
+import { readBlankPages } from "../model/note-pages";
 import {
   AnnotationImage,
   AnnotationDocument,
@@ -142,6 +143,7 @@ function migrateDocument(value: unknown, sourcePath: string): AnnotationDocument
     })),
     activeLayerId: candidate.activeLayerId ?? candidate.layers[0]?.id ?? "",
     updatedAt: candidate.updatedAt ?? Date.now(),
+    blankPages: readBlankPages(candidate.blankPages),
     draftWhiteboards: Array.isArray(candidate.draftWhiteboards)
       ? candidate.draftWhiteboards.map((draft) => ({
           ...draft,

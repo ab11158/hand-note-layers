@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import {
   ItemView,
   Notice,
@@ -32,6 +33,7 @@ import {
 } from "../storage/annotation-store";
 import { readImageAsset, writeImageAsset } from "../storage/image-asset-store";
 import { AnnotationToolbar } from "./annotation-toolbar";
+import { insertBlankPage, notePageOrder } from "../model/note-pages";
 import {
   ImageProcessingEditor,
   estimateBackgroundColor
@@ -109,6 +111,7 @@ export class PdfAnnotationView extends ItemView {
   private pageRenderGeneration = 0;
   private scrollFrame: number | null = null;
   private currentPage = 1;
+  private insertingPage = false;
   private currentTool: AnnotationTool = "pen";
   private previousDrawingTool: AnnotationTool = "pen";
   private currentColor = "#2563eb";
@@ -144,7 +147,7 @@ export class PdfAnnotationView extends ItemView {
   }
 
   getDisplayText(): string {
-    return this.sourceFile?.basename ?? "PDF 手写标注";
+    return this.sourceFile?.basename ?? t("PDF 手写标注");
   }
 
   getIcon(): string {
@@ -165,9 +168,10 @@ export class PdfAnnotationView extends ItemView {
   }
 
   async setState(state: unknown, result: ViewStateResult): Promise<void> {
-    await super.setState(state, result);
     const filePath = this.readFilePath(state);
     await this.openFile(filePath);
+    await super.setState(state, result);
+    this.layerPanel?.attachTitle(this.containerEl);
   }
 
   private readFilePath(state: unknown): string | null {
@@ -185,13 +189,13 @@ export class PdfAnnotationView extends ItemView {
     this.contentEl.classList.add("hand-note-view", "hand-note-pdf-view");
 
     if (!filePath) {
-      this.contentEl.createEl("p", { text: "没有可标注的 PDF 文件。" });
+      this.contentEl.createEl("p", { text: t("没有可标注的 PDF 文件。") });
       return;
     }
 
     const file = this.app.vault.getAbstractFileByPath(filePath);
     if (!(file instanceof TFile) || file.extension !== "pdf") {
-      this.contentEl.createEl("p", { text: "无法找到源文件。" });
+      this.contentEl.createEl("p", { text: t("无法找到源文件。") });
       return;
     }
 
@@ -202,6 +206,7 @@ export class PdfAnnotationView extends ItemView {
     this.buildToolbar();
     this.buildPdfSurface();
     this.layerPanel = new LayerPanel(this.document, {
+      onReveal: () => this.app.workspace.revealLeaf(this.leaf),
       onAddLayer: () => this.addLayer(),
       onDeleteLayer: (layerId) => this.deleteLayer(layerId),
       onSelectLayer: (layerId) => this.selectLayer(layerId),
@@ -252,6 +257,7 @@ export class PdfAnnotationView extends ItemView {
     await this.pdfDocument?.destroy();
     this.pdfDocument = null;
     this.annotationToolbar?.destroy();
+    this.layerPanel?.destroy();
     this.layerPanel = null;
     this.annotationToolbar = null;
     this.document = null;
@@ -259,10 +265,12 @@ export class PdfAnnotationView extends ItemView {
   }
 
   private buildToolbar(): void {
-    const zoomOutButton = createIconButton("zoom-out", "缩小");
+    const addPageButton = createIconButton("file-plus-2", t("新增空白页"));
+    addPageButton.addEventListener("click", () => void this.addBlankPage());
+    const zoomOutButton = createIconButton("zoom-out", t("缩小"));
     zoomOutButton.addEventListener("click", () => this.zoom(-0.1));
 
-    const zoomInButton = createIconButton("zoom-in", "放大");
+    const zoomInButton = createIconButton("zoom-in", t("放大"));
     zoomInButton.addEventListener("click", () => this.zoom(0.1));
 
     this.annotationToolbar = new AnnotationToolbar({
@@ -332,11 +340,12 @@ export class PdfAnnotationView extends ItemView {
       onClear: () => this.currentInkCanvas()?.clearActiveLayer(),
       onSave: () => void this.flushSave(),
       onExport: (mode) => void this.exportDocument(mode),
-      exportPrimaryLabel: "合并 PDF",
+      exportPrimaryLabel: t("合并 PDF"),
       onLayers: () => {
         this.toggleLayerPanel(!this.layerPanel?.element.classList.contains("is-open"));
       },
       navigationControls: [
+        addPageButton,
         zoomOutButton,
         zoomInButton
       ]
@@ -380,6 +389,42 @@ export class PdfAnnotationView extends ItemView {
     await this.buildPagePlaceholders();
   }
 
+  private pageOrder(): number[] {
+    return this.document && this.pdfDocument
+      ? notePageOrder(this.document, this.pdfDocument.numPages) : [];
+  }
+
+  private async addBlankPage(): Promise<void> {
+    if (!this.document || !this.pdfDocument || this.insertingPage || this.currentInkCanvas()?.isInteracting()) return;
+    if (this.whiteboard) {
+      new Notice(t("请先保存或关闭临时白板，再新增空白页"));
+      return;
+    }
+    this.insertingPage = true;
+    const sourceDocument = this.document;
+    try {
+      const blank = this.document.blankPages?.find((page) => page.pageIndex === this.currentPage);
+      const size = blank ?? (await this.pdfDocument.getPage(this.currentPage)).getViewport({ scale: 1 });
+      if (this.document !== sourceDocument) return;
+      const page = insertBlankPage(this.document, this.pdfDocument.numPages, this.currentPage, size.width, size.height);
+      if (!page) {
+        new Notice(t("空白页数量已达上限"));
+        return;
+      }
+      this.currentPage = page.pageIndex;
+      await this.flushSave();
+      if (this.document !== sourceDocument) return;
+      await this.buildPagePlaceholders();
+      this.updateCurrentPage(page.pageIndex);
+      this.pageElements.get(page.pageIndex)?.scrollIntoView({ block: "start" });
+    } catch (error) {
+      console.error("HandLayers: failed to insert blank page", error);
+      new Notice(t("新增空白页失败，请重试"));
+    } finally {
+      this.insertingPage = false;
+    }
+  }
+
   private waitForLayout(): Promise<void> {
     return new Promise((resolve) => {
       window.requestAnimationFrame(() => resolve());
@@ -409,14 +454,16 @@ export class PdfAnnotationView extends ItemView {
     this.pageContainer.empty();
 
     const containerWidth = Math.max(this.pageContainer.clientWidth - 32, 320);
-    for (let pageIndex = 1; pageIndex <= pdfDocument.numPages; pageIndex += 1) {
-      const page = await pdfDocument.getPage(pageIndex);
+    const order = notePageOrder(this.document as AnnotationDocument, pdfDocument.numPages);
+    for (const pageIndex of order) {
+      const blank = this.document?.blankPages?.find((page) => page.pageIndex === pageIndex && pageIndex > pdfDocument.numPages);
+      const page = blank ? null : await pdfDocument.getPage(pageIndex);
       if (generation !== this.pageRenderGeneration) {
         return;
       }
-      const baseViewport = page.getViewport({ scale: 1 });
+      const baseViewport = page?.getViewport({ scale: 1 }) ?? blank!;
       const fitScale = containerWidth / baseViewport.width;
-      const viewport = page.getViewport({ scale: fitScale * this.pageScale });
+      const viewport = { width: baseViewport.width * fitScale * this.pageScale, height: baseViewport.height * fitScale * this.pageScale };
       const pageEl = document.createElement("div");
       pageEl.className = "hand-note-pdf-page";
       pageEl.dataset.page = String(pageIndex);
@@ -458,34 +505,38 @@ export class PdfAnnotationView extends ItemView {
     }
 
     const generation = this.pageRenderGeneration;
-    const page = await pdfDocument.getPage(pageIndex);
+    const blank = this.document?.blankPages?.find((page) => page.pageIndex === pageIndex && pageIndex > pdfDocument.numPages);
+    const page = blank ? null : await pdfDocument.getPage(pageIndex);
     if (generation !== this.pageRenderGeneration) {
       return;
     }
-    const baseViewport = page.getViewport({ scale: 1 });
+    const baseViewport = page?.getViewport({ scale: 1 }) ?? blank!;
     const fitScale = pageEl.clientWidth / baseViewport.width;
-    const viewport = page.getViewport({ scale: fitScale });
+    const viewport = page?.getViewport({ scale: fitScale });
+    const display = { width: baseViewport.width * fitScale, height: baseViewport.height * fitScale };
 
     const renderCanvas = document.createElement("canvas");
     renderCanvas.className = "hand-note-pdf-canvas";
-    renderCanvas.style.width = `${viewport.width}px`;
-    renderCanvas.style.height = `${viewport.height}px`;
+    renderCanvas.style.width = `${display.width}px`;
+    renderCanvas.style.height = `${display.height}px`;
     const preferredRatio = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2);
     const memoryRatio = Math.sqrt(
-      8_000_000 / Math.max(viewport.width * viewport.height, 1)
+      8_000_000 / Math.max(display.width * display.height, 1)
     );
     const ratio = Math.max(0.5, Math.min(preferredRatio, memoryRatio));
-    renderCanvas.width = Math.max(1, Math.round(viewport.width * ratio));
-    renderCanvas.height = Math.max(1, Math.round(viewport.height * ratio));
+    renderCanvas.width = Math.max(1, Math.round(display.width * ratio));
+    renderCanvas.height = Math.max(1, Math.round(display.height * ratio));
 
     const renderContext = renderCanvas.getContext("2d");
     if (renderContext) {
       renderContext.setTransform(ratio, 0, 0, ratio, 0, 0);
       try {
-        await page.render({
-          canvasContext: renderContext,
-          viewport
-        }).promise;
+        if (page && viewport) {
+          await page.render({ canvasContext: renderContext, viewport }).promise;
+        } else {
+          renderContext.fillStyle = "#ffffff";
+          renderContext.fillRect(0, 0, display.width, display.height);
+        }
       } catch (error) {
         if (generation === this.pageRenderGeneration) {
           console.error(`Hand Note Layers: failed to render PDF page ${pageIndex}`, error);
@@ -563,8 +614,8 @@ export class PdfAnnotationView extends ItemView {
   }
 
   private goToPage(page: number): void {
-    const pageCount = this.pdfDocument?.numPages ?? 1;
-    const next = Math.max(1, Math.min(pageCount, page));
+    const order = this.pageOrder();
+    const next = order[Math.max(0, Math.min(order.length - 1, page - 1))];
 
     const target = this.pageElements.get(next);
     this.updateCurrentPage(next);
@@ -582,10 +633,9 @@ export class PdfAnnotationView extends ItemView {
   }
 
   private async renderPageWindow(pageIndex: number): Promise<void> {
-    const pageCount = this.pdfDocument?.numPages ?? 0;
-    const pages = [pageIndex, pageIndex - 1, pageIndex + 1].filter(
-      (page) => page >= 1 && page <= pageCount
-    );
+    const order = this.pageOrder();
+    const position = order.indexOf(pageIndex);
+    const pages = order.slice(Math.max(0, position - 1), position + 2);
     await Promise.all(pages.map((page) => this.renderPage(page)));
   }
 
@@ -688,7 +738,8 @@ export class PdfAnnotationView extends ItemView {
       ".hand-note-page-input"
     ) as HTMLInputElement | null;
     if (pageInput) {
-      pageInput.value = String(pageIndex);
+      pageInput.value = String(this.pageOrder().indexOf(pageIndex) + 1);
+      pageInput.max = String(this.pageOrder().length);
     }
   }
 
@@ -794,10 +845,14 @@ export class PdfAnnotationView extends ItemView {
 
   private async beginImageProcessing(): Promise<void> {
     if (!this.pdfDocument || !this.document) return;
+    if (this.currentPage > this.pdfDocument.numPages) {
+      new Notice(t("空白页没有原始 PDF 图片，请在原 PDF 页面提取图片"));
+      return;
+    }
     await this.renderPage(this.currentPage);
     const pageEl = this.pageElements.get(this.currentPage);
     if (!pageEl) return;
-    new Notice("请用 Apple Pencil 在当前 PDF 页框选图片处理区域", 3000);
+    new Notice(t("请用 Apple Pencil 在当前 PDF 页框选图片处理区域"), 3000);
     const selection = await this.selectImageRegion(pageEl);
     if (!selection || selection.width < 8 || selection.height < 8) return;
 
@@ -836,7 +891,7 @@ export class PdfAnnotationView extends ItemView {
       region.height = sourceHeight;
       region.getContext("2d")?.drawImage(rendered, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, sourceWidth, sourceHeight);
       const includeAnnotations = window.confirm(
-        "图片提取默认只使用原始 PDF。\n\n选择“确定”会同时合并当前可见标注；选择“取消”则保持原始底图。"
+        t("图片提取默认只使用原始 PDF。\n\n选择“确定”会同时合并当前可见标注；选择“取消”则保持原始底图。")
       );
       if (includeAnnotations) {
         const ink = this.currentDocumentInkCanvas()?.canvas;
@@ -886,10 +941,10 @@ export class PdfAnnotationView extends ItemView {
       const layer = getActiveLayer(this.document);
       layer.images = [...(layer.images ?? []), image];
       this.handleDocumentChange(this.document);
-      new Notice("已生成派生图片层；原 PDF 未被修改", 4000);
+      new Notice(t("已生成派生图片层；原 PDF 未被修改"), 4000);
     } catch (error) {
       console.error("HandLayers: failed to process image region", error);
-      new Notice("图片处理失败，请查看开发者控制台");
+      new Notice(t("图片处理失败，请查看开发者控制台"));
     }
   }
 
@@ -1212,12 +1267,12 @@ export class PdfAnnotationView extends ItemView {
         exportedDocument
       );
       const drafts = result.excludedDraftWhiteboards
-        ? `，已排除 ${result.excludedDraftWhiteboards} 个未保存白板`
+        ? t("，已排除 {0} 个未保存白板", result.excludedDraftWhiteboards)
         : "";
-      new Notice(`PDF 已导出到 ${result.path}${drafts}`, 8000);
+      new Notice(t("PDF 已导出到 {0}{1}", result.path, drafts), 8000);
     } catch (error) {
       console.error("Hand Note Layers: failed to export annotated PDF", error);
-      new Notice("带批注 PDF 导出失败，请查看开发者控制台");
+      new Notice(t("带批注 PDF 导出失败，请查看开发者控制台"));
     }
   }
 
@@ -1237,12 +1292,12 @@ export class PdfAnnotationView extends ItemView {
         cloneDocument(this.document)
       );
       const drafts = result.excludedDraftWhiteboards
-        ? `，已排除 ${result.excludedDraftWhiteboards} 个未保存白板`
+        ? t("，已排除 {0} 个未保存白板", result.excludedDraftWhiteboards)
         : "";
-      new Notice(`图层包已导出到 ${result.path}${drafts}`, 8000);
+      new Notice(t("图层包已导出到 {0}{1}", result.path, drafts), 8000);
     } catch (error) {
       console.error("Hand Note Layers: failed to export layer package", error);
-      new Notice("图层包导出失败，请查看开发者控制台");
+      new Notice(t("图层包导出失败，请查看开发者控制台"));
     }
   }
 
@@ -1251,6 +1306,7 @@ export class PdfAnnotationView extends ItemView {
     renderCanvases = true,
     syncLayers = true
   ): void {
+    document.blankPages = this.document?.blankPages;
     this.document = document;
     if (syncLayers) {
       this.layerPanel?.setDocument(document);
@@ -1402,6 +1458,6 @@ export class PdfAnnotationView extends ItemView {
   }
 
   private toggleLayerPanel(open: boolean): void {
-    this.layerPanel?.element.classList.toggle("is-open", open);
+    this.layerPanel?.toggle(open);
   }
 }

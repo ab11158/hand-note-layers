@@ -203,6 +203,14 @@ export interface AnnotationDocument {
   activeLayerId: string;
   updatedAt: number;
   draftWhiteboards?: WhiteboardDraft[];
+  blankPages?: BlankNotePage[];
+}
+
+export interface BlankNotePage {
+  pageIndex: number;
+  afterPageIndex: number;
+  width: number;
+  height: number;
 }
 
 export function generateId(): string {

@@ -35,6 +35,22 @@ supported through the funding link shown in the plugin directory and manifest.
 
 ## Release notes
 
+### 0.13.0 (Local Development)
+
+- Insert plugin-owned blank pages immediately after the current PDF page. Scroll,
+  save/reopen, and merged PDF export preserve their order without rewriting the
+  source PDF. Blank pages inherit the current page size and have a white background.
+- Reuse the current note tab instead of opening a second annotation tab. Redundant
+  source reading tabs in the same tab group are consolidated; source editors are
+  left untouched to protect unsaved work.
+- A title dropdown and the toolbar share the same layer panel, active-layer check
+  and visibility controls. The dropdown is hidden for a single layer.
+- UI messages follow the Obsidian language setting. English fallback is complete;
+  additional offline machine-translated catalogs are initial drafts, not fully
+  proofread translations. Missing entries use English. Saved note text and custom
+  layer names are never translated or rewritten.
+- Real iPad/Pencil and native Obsidian tab integration still require device testing.
+
 ### 0.12.0
 
 - Added planar, solid and function tabs in the compact geometry menu, with

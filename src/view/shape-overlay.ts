@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { AnnotationStroke } from "../model/annotation";
 import type { InkCanvasViewport } from "./ink-canvas";
 import { setControlTooltip } from "./ui";
@@ -60,7 +61,7 @@ export class ShapeOverlay {
       handle.type = "button";
       handle.className = "hand-note-shape-anchor is-visible";
       const parameter = this.stroke!.functionPlot ? parameterHandles[pointIndex - 4] : undefined;
-      setControlTooltip(handle, parameter?.label ?? (this.stroke!.functionPlot ? "调整坐标图大小" : `调整图形控制点 ${pointIndex + 1}`));
+      setControlTooltip(handle, parameter?.label ?? (this.stroke!.functionPlot ? t("调整坐标图大小") : t("调整图形控制点 {0}", pointIndex + 1)));
       if (parameter) handle.classList.add("is-function-parameter");
       this.position(handle, point.x, point.y);
       handle.addEventListener("pointerdown", (event) => {
@@ -92,7 +93,7 @@ export class ShapeOverlay {
       const insert = document.createElement("button");
       insert.type = "button";
       insert.className = "hand-note-shape-anchor hand-note-shape-midpoint is-visible";
-      setControlTooltip(insert, "增加路径控制点");
+      setControlTooltip(insert, t("增加路径控制点"));
       this.position(insert, (start.x + end.x) / 2, (start.y + end.y) / 2);
       insert.addEventListener("pointerdown", (event) => {
         if (event.pointerType === "touch") return;

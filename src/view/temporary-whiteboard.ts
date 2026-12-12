@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { App, Notice, setIcon } from "obsidian";
 import {
   AnnotationDocument,
@@ -123,7 +124,7 @@ export class TemporaryWhiteboard {
     this.options = options;
     const draft = options.initialDraft;
     this.draftId = draft?.id ?? generateId();
-    this.draftName = draft?.name ?? "临时白板";
+    this.draftName = draft?.name ?? t("临时白板");
     this.pageIndex = options.pageIndex ?? draft?.pageIndex;
     const hostWidth = Math.max(1, options.host.clientWidth);
     const hostHeight = Math.max(1, options.host.scrollHeight);
@@ -314,7 +315,7 @@ export class TemporaryWhiteboard {
 
   async beginImageProcessing(app: App): Promise<void> {
     if (!this.isEditing()) return;
-    new Notice("在白板可见区域拖动框选需要处理的内容", 3000);
+    new Notice(t("在白板可见区域拖动框选需要处理的内容"), 3000);
     const selection = await this.selectRegion();
     if (!selection || selection.width < 8 || selection.height < 8) return;
     const canvas = this.inkCanvas.canvas;
@@ -380,7 +381,7 @@ export class TemporaryWhiteboard {
     layer.images = [...(layer.images ?? []), image];
     this.inkCanvas.render();
     this.options.onChange?.(this.getDraft());
-    new Notice("已生成白板派生图片；原内容仍保留在下方", 4000);
+    new Notice(t("已生成白板派生图片；原内容仍保留在下方"), 4000);
   }
 
   private selectRegion(): Promise<{ left: number; top: number; width: number; height: number } | null> {
@@ -431,19 +432,19 @@ export class TemporaryWhiteboard {
     const controls = document.createElement("div");
     controls.className = "hand-note-whiteboard-controls";
 
-    const moveButton = this.createControlButton("grip-horizontal", "移动临时白板");
+    const moveButton = this.createControlButton("grip-horizontal", t("移动临时白板"));
     moveButton.classList.add("hand-note-whiteboard-move");
     moveButton.addEventListener("pointerdown", (event) =>
       this.beginManipulation(event, "move")
     );
-    const resetButton = this.createControlButton("locate-fixed", "回到白板中心");
+    const resetButton = this.createControlButton("locate-fixed", t("回到白板中心"));
     resetButton.addEventListener("click", () => this.resetPan());
-    const saveButton = this.createControlButton("save", "保存为白板图层");
+    const saveButton = this.createControlButton("save", t("保存为白板图层"));
     saveButton.addEventListener("click", () => {
       const draft = this.getDraft();
       this.options.onSave?.(this.createLayer(draft.name, draft.pageIndex), draft);
     });
-    const deleteButton = this.createControlButton("trash-2", "删除临时白板");
+    const deleteButton = this.createControlButton("trash-2", t("删除临时白板"));
     deleteButton.addEventListener("click", this.options.onDelete);
     controls.append(moveButton, resetButton, saveButton, deleteButton);
     return controls;
@@ -465,7 +466,7 @@ export class TemporaryWhiteboard {
       const element = document.createElement("button");
       element.type = "button";
       element.className = `hand-note-whiteboard-handle is-${handle}`;
-      element.setAttribute("aria-label", `调整白板 ${handle}`);
+      element.setAttribute("aria-label", t("调整白板 {0}", handle));
       element.addEventListener("pointerdown", (event) =>
         this.beginManipulation(event, handle)
       );

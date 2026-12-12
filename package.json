@@ -1,13 +1,13 @@
 {
   "name": "handlayers",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Layer-based handwriting and drawing annotations for Markdown and PDF files, with Apple Pencil support.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/geometry.test.cjs"
+    "test": "node tests/geometry.test.cjs && node tests/pages.test.cjs"
   },
   "keywords": [
     "obsidian",

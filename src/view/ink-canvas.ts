@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { Notice, Platform, setIcon } from "obsidian";
 import {
   AnnotationDocument,
@@ -285,7 +286,7 @@ export class InkCanvas {
     this.pastePrompt.type = "button";
     this.pastePrompt.className = "hand-note-canvas-paste-prompt";
     setIcon(this.pastePrompt, "clipboard-paste");
-    this.pastePrompt.append(document.createTextNode("粘贴"));
+    this.pastePrompt.append(document.createTextNode(t("粘贴")));
     this.pastePrompt.addEventListener("click", () => {
       const point = this.pastePromptPoint;
       this.hidePastePrompt();
@@ -300,8 +301,8 @@ export class InkCanvas {
     this.textEditorPortal.className = "hand-note-text-editor-portal";
     this.textEditor = document.createElement("textarea");
     this.textEditor.className = "hand-note-text-editor";
-    this.textEditor.setAttribute("aria-label", "编辑文本框");
-    this.textEditor.placeholder = "在此输入文本…";
+    this.textEditor.setAttribute("aria-label", t("编辑文本框"));
+    this.textEditor.placeholder = t("在此输入文本…");
     this.textEditor.addEventListener("input", this.handleTextEditorInput);
     this.textEditor.addEventListener("keydown", this.handleTextEditorKeyDown);
     this.textEditor.addEventListener("blur", this.commitTextEditor);
@@ -539,7 +540,7 @@ export class InkCanvas {
     if (layer.strokes.some(
       (stroke) => this.selectedStrokeIds.has(stroke.id) && stroke.locked
     )) {
-      new Notice("所选内容包含锁定对象");
+      new Notice(t("所选内容包含锁定对象"));
       return;
     }
     this.pushHistory(document);
@@ -565,7 +566,7 @@ export class InkCanvas {
     if (layer.strokes.some(
       (stroke) => this.selectedStrokeIds.has(stroke.id) && stroke.locked
     )) {
-      new Notice("所选内容包含锁定对象");
+      new Notice(t("所选内容包含锁定对象"));
       return;
     }
     const selected = layer.strokes.filter((stroke) => this.selectedStrokeIds.has(stroke.id));
@@ -597,7 +598,7 @@ export class InkCanvas {
     }
     InkCanvas.selectionClipboard = snapshot;
     InkCanvas.notifyClipboardChange();
-    new Notice("已拷贝到插件剪贴板");
+    new Notice(t("已拷贝到插件剪贴板"));
   }
 
   private cutSelection(): void {
@@ -607,7 +608,7 @@ export class InkCanvas {
     if (layer?.strokes.some(
       (stroke) => this.selectedStrokeIds.has(stroke.id) && stroke.locked
     )) {
-      new Notice("请先解锁所选内容");
+      new Notice(t("请先解锁所选内容"));
       return;
     }
     const snapshot = this.selectionSnapshot();
@@ -617,7 +618,7 @@ export class InkCanvas {
     InkCanvas.selectionClipboard = snapshot;
     InkCanvas.notifyClipboardChange();
     this.deleteSelection();
-    new Notice("已剪切到插件剪贴板");
+    new Notice(t("已剪切到插件剪贴板"));
   }
 
   private pasteSelection(): void {
@@ -686,7 +687,7 @@ export class InkCanvas {
     }
     const selected = layer.strokes.filter((stroke) => this.selectedStrokeIds.has(stroke.id));
     if (selected.some((stroke) => stroke.locked)) {
-      new Notice("请先解锁所选内容");
+      new Notice(t("请先解锁所选内容"));
       return;
     }
     if (selected.length === 0 || selected.every((stroke) => stroke.color === color && (!stroke.functionPlot || stroke.functionPlot.curves.every(curve => curve.color === color)))) {
@@ -718,7 +719,7 @@ export class InkCanvas {
       ? selected
       : selected.filter((stroke) => !stroke.locked);
     if (editable.length === 0) {
-      new Notice("所选内容已锁定");
+      new Notice(t("所选内容已锁定"));
       return;
     }
 
@@ -866,8 +867,8 @@ export class InkCanvas {
 
   getFunctionPlots(): Array<{ id: string; label: string; curves: Array<{id:string;label:string}>; activeCurveId?:string }> {
     return this.options.getDocument().layers.filter(l => l.visible && l.opacity > 0).flatMap(l =>
-      l.strokes.filter(s => s.functionPlot && s.pageIndex === this.options.pageIndex).map((s,i) => ({id:s.id,label:`${l.name} · 坐标图${i+1}`,activeCurveId:s.functionPlot.activeCurveId,
-        curves:s.functionPlot.curves.map((c,i)=>({id:c.id,label:`${i+1} · ${FUNCTION_PRESETS[c.kind].label}`}))})));
+      l.strokes.filter(s => s.functionPlot && s.pageIndex === this.options.pageIndex).map((s,i) => ({id:s.id,label:t("{0} · 坐标图{1}", l.name, i+1),activeCurveId:s.functionPlot.activeCurveId,
+        curves:s.functionPlot.curves.map((c,i)=>({id:c.id,label:`${i+1} · ${t(FUNCTION_PRESETS[c.kind].label)}`}))})));
   }
 
   selectFunctionCurve(plotId:string,curveId:string):void {
@@ -887,7 +888,7 @@ export class InkCanvas {
     let layer=targetId ? document.layers.find(l => l.visible && l.opacity>0 && l.strokes.some(s=>s.id===targetId)) : getActiveLayer(document);
     let plot=targetId ? layer?.strokes.find(s=>s.id===targetId && s.pageIndex===this.options.pageIndex && s.functionPlot) : undefined;
     if (!layer || (targetId && (!plot || plot.locked || plot.functionPlot!.curves.length >= 24))) {
-      new Notice("请先选择当前页面中可编辑的坐标图（每图最多 24 条函数）");
+      new Notice(t("请先选择当前页面中可编辑的坐标图（每图最多 24 条函数）"));
       return false;
     }
     this.commitTextEditor();
@@ -1129,7 +1130,7 @@ export class InkCanvas {
     const width = cropRight - cropLeft;
     const height = cropBottom - cropTop;
     if (width < 1 || height < 1) {
-      new Notice("选区当前不在可见画布内");
+      new Notice(t("选区当前不在可见画布内"));
       return;
     }
 
@@ -1167,7 +1168,7 @@ export class InkCanvas {
 
     const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, "image/png"));
     if (!blob) {
-      new Notice("选区截屏生成失败");
+      new Notice(t("选区截屏生成失败"));
       return;
     }
     const url = URL.createObjectURL(blob);
@@ -1180,8 +1181,8 @@ export class InkCanvas {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     new Notice(
       isMarkdown
-        ? "已导出选区批注；Markdown 正文暂不包含在截图中"
-        : "选区截图已导出"
+        ? t("已导出选区批注；Markdown 正文暂不包含在截图中")
+        : t("选区截图已导出")
     );
   }
 
@@ -1240,7 +1241,7 @@ export class InkCanvas {
     if (layer.strokes.some(
       (stroke) => this.selectedStrokeIds.has(stroke.id) && stroke.locked
     )) {
-      new Notice("所选内容包含锁定对象");
+      new Notice(t("所选内容包含锁定对象"));
       return;
     }
     const points = new Map<string, StrokePoint[]>();
@@ -3020,7 +3021,7 @@ export class InkCanvas {
       return;
     }
     if (stroke.locked) {
-      new Notice("图形已锁定");
+      new Notice(t("图形已锁定"));
       return;
     }
     this.shapeEditState = {
@@ -3177,7 +3178,7 @@ export class InkCanvas {
       ? layer.strokes.filter((item) => item.groupId === stroke.groupId)
       : [stroke];
     if (members.some((item) => item.locked)) {
-      new Notice("图形或编组已锁定");
+      new Notice(t("图形或编组已锁定"));
       return;
     }
     this.shapeMoveState = {
@@ -5110,7 +5111,7 @@ export class InkCanvas {
 
     if (!selectedBounds || this.selectedStrokeIds.size === 0) {
       this.cancelSelection();
-      new Notice("未选中内容");
+      new Notice(t("未选中内容"));
       return;
     }
     this.selectionBounds = selectedBounds;

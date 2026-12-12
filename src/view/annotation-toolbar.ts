@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { setIcon } from "obsidian";
 import {
   AnnotationTool,
@@ -66,11 +67,11 @@ const TOOL_CONFIG: Array<{
   icon: string;
   label: string;
 }> = [
-  { tool: "pen", icon: "pen-tool", label: "钢笔" },
-  { tool: "pencil", icon: "pencil", label: "铅笔" },
-  { tool: "highlighter", icon: "highlighter", label: "荧光笔" },
-  { tool: "eraser", icon: "eraser", label: "橡皮擦" },
-  { tool: "select", icon: "lasso-select", label: "套索选择" }
+  { tool: "pen", icon: "pen-tool", label: t("钢笔") },
+  { tool: "pencil", icon: "pencil", label: t("铅笔") },
+  { tool: "highlighter", icon: "highlighter", label: t("荧光笔") },
+  { tool: "eraser", icon: "eraser", label: t("橡皮擦") },
+  { tool: "select", icon: "lasso-select", label: t("套索选择") }
 ];
 
 const DEFAULT_COLOR_SLOTS = ["#dc2626", "#2563eb", "#16a34a", "#1f2937"];
@@ -146,9 +147,9 @@ export class AnnotationToolbar {
     this.selectionMenu = document.createElement("div");
     this.selectionMenu.className = "hand-note-eraser-menu";
     this.selectionMenu.append(
-      this.createSelectionModeButton("all", "全选", "scan"),
-      this.createSelectionModeButton("rectangle", "框选", "box-select"),
-      this.createSelectionModeButton("free", "自由套索", "lasso-select")
+      this.createSelectionModeButton("all", t("全选"), "scan"),
+      this.createSelectionModeButton("rectangle", t("框选"), "box-select"),
+      this.createSelectionModeButton("free", t("自由套索"), "lasso-select")
     );
     this.geometryMenu = new GeometryMenu({
       kind: this.currentShapeKind, style: this.currentShapeLineStyle, color: options.initialShapeColor ?? options.initialColor,
@@ -167,14 +168,14 @@ export class AnnotationToolbar {
     this.commonShapeMenu = document.createElement("div");
     this.commonShapeMenu.className = "hand-note-eraser-menu hand-note-common-shape-menu";
     this.commonShapeMenu.append(
-      this.createShapeKindButton("triangle", "三角形", "triangle", this.commonShapeMenu),
-      this.createShapeKindButton("right-triangle", "直角三角形", "triangle-right", this.commonShapeMenu),
-      this.createShapeKindButton("diamond", "菱形", "diamond", this.commonShapeMenu),
-      this.createShapeKindButton("parallelogram", "平行四边形", "panel-top", this.commonShapeMenu),
-      this.createShapeKindButton("trapezoid", "梯形", "trapezoid", this.commonShapeMenu),
-      this.createShapeKindButton("pentagon", "五边形", "pentagon", this.commonShapeMenu),
-      this.createShapeKindButton("hexagon", "六边形", "hexagon", this.commonShapeMenu),
-      this.createShapeKindButton("star", "五角星", "star", this.commonShapeMenu)
+      this.createShapeKindButton("triangle", t("三角形"), "triangle", this.commonShapeMenu),
+      this.createShapeKindButton("right-triangle", t("直角三角形"), "triangle-right", this.commonShapeMenu),
+      this.createShapeKindButton("diamond", t("菱形"), "diamond", this.commonShapeMenu),
+      this.createShapeKindButton("parallelogram", t("平行四边形"), "panel-top", this.commonShapeMenu),
+      this.createShapeKindButton("trapezoid", t("梯形"), "trapezoid", this.commonShapeMenu),
+      this.createShapeKindButton("pentagon", t("五边形"), "pentagon", this.commonShapeMenu),
+      this.createShapeKindButton("hexagon", t("六边形"), "hexagon", this.commonShapeMenu),
+      this.createShapeKindButton("star", t("五角星"), "star", this.commonShapeMenu)
     );
 
     const toolGroup = this.createGroup();
@@ -199,8 +200,8 @@ export class AnnotationToolbar {
         this.eraserMenu = document.createElement("div");
         this.eraserMenu.className = "hand-note-eraser-menu";
         this.eraserMenu.append(
-          this.createEraserModeButton("partial", "局部擦除", "eraser"),
-          this.createEraserModeButton("stroke", "整笔擦除", "delete")
+          this.createEraserModeButton("partial", t("局部擦除"), "eraser"),
+          this.createEraserModeButton("stroke", t("整笔擦除"), "delete")
         );
         wrapper.append(button, this.eraserMenu);
         toolGroup.append(wrapper);
@@ -213,19 +214,19 @@ export class AnnotationToolbar {
         toolGroup.append(button);
       }
     }
-    this.pasteButton = createIconButton("clipboard-paste", "粘贴到当前图层");
+    this.pasteButton = createIconButton("clipboard-paste", t("粘贴到当前图层"));
     this.pasteButton.addEventListener("click", options.onPaste);
     toolGroup.append(this.pasteButton);
-    this.whiteboardButton = createIconButton("presentation", "临时白板");
+    this.whiteboardButton = createIconButton("presentation", t("临时白板"));
     this.whiteboardButton.addEventListener("click", options.onWhiteboard);
     toolGroup.append(this.whiteboardButton);
 
     const historyGroup = this.createGroup();
-    const undoButton = createIconButton("undo-2", "撤回上一步操作");
+    const undoButton = createIconButton("undo-2", t("撤回上一步操作"));
     undoButton.addEventListener("click", options.onUndo);
-    const redoButton = createIconButton("redo-2", "重做");
+    const redoButton = createIconButton("redo-2", t("重做"));
     redoButton.addEventListener("click", options.onRedo);
-    const clearButton = createIconButton("trash-2", "清除当前图层");
+    const clearButton = createIconButton("trash-2", t("清除当前图层"));
     clearButton.addEventListener("click", options.onClear);
     historyGroup.append(undoButton, redoButton, clearButton);
 
@@ -236,7 +237,7 @@ export class AnnotationToolbar {
       swatch.className = "hand-note-color-swatch";
       swatch.style.setProperty("--hand-note-swatch", color);
       swatch.style.backgroundColor = color;
-      setControlTooltip(swatch, `颜色位 ${index + 1}`);
+      setControlTooltip(swatch, t("颜色位 {0}", index + 1));
       let longPressTimer: number | null = null;
       let longPressed = false;
       let startX = 0;
@@ -285,14 +286,14 @@ export class AnnotationToolbar {
     colorGroup.append(this.colorMenu);
 
     this.sizeControl = createLabeledSlider(
-      "粗细",
+      t("粗细"),
       1,
       48,
       1,
       options.getSize(options.initialTool),
       (value) => options.onSizeChange(this.currentTool, value)
     );
-    this.sizeButton = createIconButton("sliders-horizontal", "调整粗细或字号");
+    this.sizeButton = createIconButton("sliders-horizontal", t("调整粗细或字号"));
     this.sizeMenu = document.createElement("div");
     this.sizeMenu.className = "hand-note-eraser-menu hand-note-size-menu";
     this.sizeMenu.append(this.sizeControl.element);
@@ -304,10 +305,10 @@ export class AnnotationToolbar {
     sizeWrapper.append(this.sizeButton, this.sizeMenu);
 
     const objectGroup = this.createGroup();
-    const textButton = createIconButton("type", "文本框");
+    const textButton = createIconButton("type", t("文本框"));
     textButton.addEventListener("click", () => options.onToolChange("text"));
     this.toolButtons.set("text", textButton);
-    const shapeButton = createIconButton("shapes", "图形");
+    const shapeButton = createIconButton("shapes", t("图形"));
     shapeButton.addEventListener("click", () => {
       this.geometryMenu.refreshTargets();
       if (this.currentTool !== "shape") {
@@ -319,7 +320,7 @@ export class AnnotationToolbar {
     const shapeWrapper = document.createElement("div");
     shapeWrapper.className = "hand-note-tool-menu-wrap";
     shapeWrapper.append(shapeButton, this.shapeMenu);
-    const commonShapeButton = createIconButton("blocks", "常见图形");
+    const commonShapeButton = createIconButton("blocks", t("常见图形"));
     commonShapeButton.addEventListener("click", () => {
       if (this.currentTool !== "shape") {
         options.onToolChange("shape");
@@ -331,7 +332,7 @@ export class AnnotationToolbar {
     commonShapeWrapper.append(commonShapeButton, this.commonShapeMenu);
     objectGroup.append(textButton, shapeWrapper, commonShapeWrapper);
     if (options.onImageProcess) {
-      const imageButton = createIconButton("scan-search", "图片处理");
+      const imageButton = createIconButton("scan-search", t("图片处理"));
       imageButton.addEventListener("click", () => {
         this.closeAllFloatingMenus();
         options.onImageProcess?.();
@@ -339,13 +340,13 @@ export class AnnotationToolbar {
       objectGroup.append(imageButton);
     }
 
-    this.pressureButton = createIconButton("gauge", "压感笔宽");
+    this.pressureButton = createIconButton("gauge", t("压感笔宽"));
     this.pressureButton.addEventListener("click", () => {
       options.onPressureChange(!this.pressureButton.classList.contains("is-active"));
     });
     this.pencilShortcutButton = createIconButton(
       "repeat-2",
-      "触控笔快捷键切换钢笔与橡皮擦"
+      t("触控笔快捷键切换钢笔与橡皮擦")
     );
     this.pencilShortcutButton.addEventListener("click", () => {
       options.onPencilShortcutChange(
@@ -353,22 +354,22 @@ export class AnnotationToolbar {
       );
     });
     const documentGroup = this.createGroup();
-    this.saveButton = createIconButton("save", "立即保存批注");
+    this.saveButton = createIconButton("save", t("立即保存批注"));
     this.saveButton.addEventListener("click", options.onSave);
     this.saveStatus = document.createElement("span");
     this.saveStatus.className = "hand-note-save-status";
-    const layerButton = createIconButton("layers", "笔记图层");
+    const layerButton = createIconButton("layers", t("笔记图层"));
     layerButton.addEventListener("click", options.onLayers);
     documentGroup.append(this.saveButton, this.saveStatus);
     if (options.onExport) {
-      const exportButton = createIconButton("download", "导出");
+      const exportButton = createIconButton("download", t("导出"));
       const exportMenu = document.createElement("div");
       exportMenu.className = "hand-note-eraser-menu hand-note-export-menu";
       exportMenu.append(
-        this.createExportButton("file-down", options.exportPrimaryLabel ?? "导出当前文件", () =>
+        this.createExportButton("file-down", options.exportPrimaryLabel ?? t("导出当前文件"), () =>
           options.onExport?.("document")
         ),
-        this.createExportButton("package", "所有图层 ZIP", () =>
+        this.createExportButton("package", t("所有图层 ZIP"), () =>
           options.onExport?.("layers")
         )
       );
@@ -398,7 +399,7 @@ export class AnnotationToolbar {
       this.element.append(this.createDivider(), navigationGroup);
     }
     this.element.append(this.createDivider(), documentGroup);
-    this.overflowButton = createIconButton("chevron-right", "显示右侧工具");
+    this.overflowButton = createIconButton("chevron-right", t("显示右侧工具"));
     this.overflowButton.classList.add("hand-note-toolbar-overflow");
     this.overflowButton.addEventListener("click", () => {
       this.element.scrollBy({
@@ -477,7 +478,7 @@ export class AnnotationToolbar {
     if (this.sizeButton.disabled) {
       this.closeFloatingMenu(this.sizeMenu);
     }
-    this.sizeControl.setLabel(isEraser ? "橡皮" : isText ? "字号" : "粗细");
+    this.sizeControl.setLabel(isEraser ? t("橡皮") : isText ? t("字号") : t("粗细"));
     this.sizeControl.setRange(
       isEraser ? 8 : isText ? 12 : 1,
       isEraser ? 80 : isText ? 72 : isHighlighter || isShape ? 48 : 48,
@@ -514,7 +515,7 @@ export class AnnotationToolbar {
     const eraserButton = this.toolButtons.get("eraser");
     eraserButton?.setAttribute(
       "aria-label",
-      mode === "partial" ? "橡皮擦：局部擦除" : "橡皮擦：整笔擦除"
+      mode === "partial" ? t("橡皮擦：局部擦除") : t("橡皮擦：整笔擦除")
     );
   }
 
@@ -535,7 +536,7 @@ export class AnnotationToolbar {
     const shapeButton = this.toolButtons.get("shape");
     if (shapeButton) {
       setIcon(shapeButton, this.shapeKindIcon(kind));
-      setControlTooltip(shapeButton, `图形：${this.shapeKindLabel(kind)}`);
+      setControlTooltip(shapeButton, t("图形：{0}", this.shapeKindLabel(kind)));
     }
   }
 
@@ -570,9 +571,9 @@ export class AnnotationToolbar {
 
   setSaveStatus(status: AnnotationSaveStatus): void {
     const labels: Record<AnnotationSaveStatus, string> = {
-      saved: "已保存",
-      saving: "保存中",
-      error: "保存失败"
+      saved: t("已保存"),
+      saving: t("保存中"),
+      error: t("保存失败")
     };
     this.saveStatus.textContent = labels[status];
     this.saveStatus.dataset.status = status;
@@ -725,29 +726,29 @@ export class AnnotationToolbar {
 
   private shapeKindLabel(kind: ShapeKind): string {
     const solid = SOLID_SHAPES.find(s => s.kind === kind);
-    if (solid) return solid.label;
-    if (kind === "function") return "函数";
-    if (kind === "free-curve") return "自由曲线";
-    if (kind === "smooth-path") return "节点曲线";
-    if (kind === "point") return "点";
+    if (solid) return t(solid.label);
+    if (kind === "function") return t("函数");
+    if (kind === "free-curve") return t("自由曲线");
+    if (kind === "smooth-path") return t("节点曲线");
+    if (kind === "point") return t("点");
     return {
-      line: "直线与折线",
-      polyline: "折线",
-      rectangle: "矩形",
-      ellipse: "椭圆",
-      circle: "圆",
-      curve: "光滑曲线",
-      triangle: "三角形",
-      "right-triangle": "直角三角形",
-      diamond: "菱形",
-      parallelogram: "平行四边形",
-      trapezoid: "梯形",
-      pentagon: "五边形",
-      hexagon: "六边形",
-      star: "五角星",
-      "connector-straight": "直线连接器",
-      "connector-elbow": "直角连接器",
-      "connector-curve": "曲线连接器"
+      line: t("直线与折线"),
+      polyline: t("折线"),
+      rectangle: t("矩形"),
+      ellipse: t("椭圆"),
+      circle: t("圆"),
+      curve: t("光滑曲线"),
+      triangle: t("三角形"),
+      "right-triangle": t("直角三角形"),
+      diamond: t("菱形"),
+      parallelogram: t("平行四边形"),
+      trapezoid: t("梯形"),
+      pentagon: t("五边形"),
+      hexagon: t("六边形"),
+      star: t("五角星"),
+      "connector-straight": t("直线连接器"),
+      "connector-elbow": t("直角连接器"),
+      "connector-curve": t("曲线连接器")
     }[kind];
   }
 
@@ -785,7 +786,7 @@ export class AnnotationToolbar {
       button.className = "hand-note-palette-swatch";
       button.style.setProperty("--hand-note-swatch", color);
       button.style.backgroundColor = color;
-      setControlTooltip(button, `选择颜色 ${color}`);
+      setControlTooltip(button, t("选择颜色 {0}", color));
       button.addEventListener("click", (event) => {
         event.stopPropagation();
         this.updateActiveColorSlot(color);
@@ -795,7 +796,7 @@ export class AnnotationToolbar {
     const picker = document.createElement("input");
     picker.type = "color";
     picker.className = "hand-note-color-picker";
-    picker.setAttribute("aria-label", "拾色器");
+    picker.setAttribute("aria-label", t("拾色器"));
     picker.addEventListener("input", () => this.updateActiveColorSlot(picker.value));
     this.colorMenu.append(picker);
   }

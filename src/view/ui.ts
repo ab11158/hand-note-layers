@@ -1,4 +1,5 @@
 import { setIcon } from "obsidian";
+import { t } from "../i18n";
 
 let dwellTooltip: HTMLDivElement | null = null;
 
@@ -8,6 +9,7 @@ function hideDwellTooltip(): void {
 }
 
 export function setControlTooltip(element: HTMLElement, label: string): void {
+  label = t(label);
   element.setAttribute("aria-label", label);
   element.dataset.handNoteTooltip = label;
   if (element.dataset.handNoteDwellBound === "true") {

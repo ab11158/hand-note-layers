@@ -5,6 +5,7 @@ import { getAnnotationPath, loadAnnotation } from "../storage/annotation-store";
 import { drawFreehandStroke } from "../view/freehand-renderer";
 import { readImageAsset } from "../storage/image-asset-store";
 import { drawGeometry, geometryPaths } from "../model/geometry";
+import { notePageOrder } from "../model/note-pages";
 
 const EXPORT_ROOT = "HandLayers 导出";
 const ELLIPSE_CONTROL_FACTOR = 2 * (Math.sqrt(2) - 1) / 3;
@@ -642,12 +643,21 @@ export async function exportAnnotatedPdf(
 ): Promise<PdfExportResult> {
   const sourceBytes = await app.vault.readBinary(source);
   const pdf = await PDFDocument.load(sourceBytes);
+  const sourcePageCount = pdf.getPageCount();
+  const order = notePageOrder(document, sourcePageCount);
+  for (let position = 0; position < order.length; position += 1) {
+    const blank = document.blankPages?.find((page) => page.pageIndex === order[position]);
+    if (blank && order[position] > sourcePageCount) {
+      // Only IDs outside the original PDF refer to plugin-owned pages.
+      pdf.insertPage(position, [blank.width, blank.height]);
+    }
+  }
   const pages = pdf.getPages();
   for (let index = 0; index < pages.length; index += 1) {
     const page = pages[index];
     const width = page.getWidth();
     const height = page.getHeight();
-    const overlay = await renderPdfOverlay(app, document, index + 1, width, height);
+    const overlay = await renderPdfOverlay(app, document, order[index], width, height);
     if (!overlay) {
       continue;
     }

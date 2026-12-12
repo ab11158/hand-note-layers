@@ -1,3 +1,4 @@
+import { layerDisplayName, t } from "../i18n";
 import { createIconButton } from "./ui";
 import { AnnotationDocument, AnnotationLayer } from "../model/annotation";
 
@@ -11,6 +12,7 @@ export interface LayerPanelCallbacks {
   onOpacityChange: (layerId: string, opacity: number) => void;
   onMoveLayer: (layerId: string, direction: -1 | 1) => void;
   onClose: () => void;
+  onReveal?: () => Promise<void>;
 }
 
 export class LayerPanel {
@@ -18,6 +20,10 @@ export class LayerPanel {
   private list: HTMLDivElement;
   private callbacks: LayerPanelCallbacks;
   private annotationDocument: AnnotationDocument;
+  private titleButton: HTMLButtonElement | null = null;
+  private anchor: HTMLElement | null = null;
+  private titleContainer: HTMLElement | null = null;
+  private titleObserver: MutationObserver | null = null;
 
   constructor(annotationDocument: AnnotationDocument, callbacks: LayerPanelCallbacks) {
     this.annotationDocument = annotationDocument;
@@ -31,11 +37,11 @@ export class LayerPanel {
 
     const title = document.createElement("div");
     title.className = "hand-note-layer-title";
-    title.textContent = "笔记层";
+    title.textContent = t("笔记层");
 
-    const addButton = createIconButton("plus", "新增笔记层");
+    const addButton = createIconButton("plus", t("新增笔记层"));
     addButton.addEventListener("click", () => callbacks.onAddLayer());
-    const closeButton = createIconButton("x", "关闭层面板");
+    const closeButton = createIconButton("x", t("关闭层面板"));
     closeButton.addEventListener("click", () => callbacks.onClose());
 
     header.append(title, addButton, closeButton);
@@ -48,8 +54,101 @@ export class LayerPanel {
 
   setDocument(document: AnnotationDocument): void {
     this.annotationDocument = document;
+    this.updateTitleButton();
     this.render();
   }
+
+  attachTitle(container: HTMLElement): void {
+    this.destroy();
+    this.toggle(false);
+    this.titleContainer = container;
+    this.titleButton = createIconButton("chevron-down", t("笔记图层"));
+    this.titleButton.classList.add("hand-note-title-layers");
+    this.titleButton.setAttribute("aria-haspopup", "dialog");
+    this.titleButton.addEventListener("pointerdown", event => event.stopPropagation());
+    this.titleButton.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      await this.callbacks.onReveal?.();
+      if (!this.titleButton?.isConnected) return;
+      this.toggle(!this.element.classList.contains("is-open"), this.titleButton!);
+    });
+    this.placeTitleButton();
+    const headers = container.closest(".workspace-tabs")?.querySelector(".workspace-tab-header-container");
+    if (headers) {
+      this.titleObserver = new MutationObserver(() => this.placeTitleButton());
+      this.titleObserver.observe(headers, { childList: true, subtree: true });
+    }
+    this.updateTitleButton();
+    document.addEventListener("pointerdown", this.onOutsidePointer, true);
+    document.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("resize", this.onResize);
+    window.visualViewport?.addEventListener("resize", this.onResize);
+    window.visualViewport?.addEventListener("scroll", this.onResize);
+  }
+
+  toggle(open: boolean, anchor?: HTMLElement): void {
+    this.anchor = open ? anchor ?? null : null;
+    this.element.classList.toggle("is-open", open);
+    this.element.classList.toggle("is-title-menu", Boolean(this.anchor));
+    this.titleButton?.setAttribute("aria-expanded", String(open && Boolean(this.anchor)));
+    this.element.style.removeProperty("left");
+    this.element.style.removeProperty("top");
+    this.element.style.removeProperty("max-height");
+    if (this.anchor) this.position();
+  }
+
+  destroy(): void {
+    this.titleObserver?.disconnect();
+    this.titleObserver = null;
+    this.titleButton?.remove();
+    this.titleButton = null;
+    document.removeEventListener("pointerdown", this.onOutsidePointer, true);
+    document.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("resize", this.onResize);
+    window.visualViewport?.removeEventListener("resize", this.onResize);
+    window.visualViewport?.removeEventListener("scroll", this.onResize);
+  }
+
+  private placeTitleButton(): void {
+    if (!this.titleContainer || !this.titleButton) return;
+    const tabs = this.titleContainer.closest(".workspace-tabs");
+    const leaf = this.titleContainer.closest(".workspace-leaf");
+    const leaves = tabs ? Array.from(tabs.querySelectorAll(".workspace-tab-container > .workspace-leaf"))
+      .filter(element => element.closest(".workspace-tabs") === tabs) : [];
+    const headers = tabs ? Array.from(tabs.querySelectorAll(".workspace-tab-header-container > .workspace-tab-header")) : [];
+    const index = leaf ? leaves.indexOf(leaf) : -1;
+    const title = (index >= 0 ? headers[index]?.querySelector(".workspace-tab-header-inner") : null) ??
+      this.titleContainer.querySelector(".view-header-title-container");
+    if (title && this.titleButton.parentElement !== title) title.append(this.titleButton);
+  }
+
+  private updateTitleButton(): void {
+    if (!this.titleButton) return;
+    this.titleButton.hidden = this.annotationDocument.layers.length <= 1;
+    this.titleButton.dataset.count = String(this.annotationDocument.layers.length);
+    if (this.titleButton.hidden && this.anchor) this.toggle(false);
+  }
+
+  private position(): void {
+    if (!this.anchor) return;
+    const bounds = this.anchor.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
+    const width = viewport?.width ?? window.innerWidth, height = viewport?.height ?? window.innerHeight;
+    const rect = this.element.getBoundingClientRect();
+    this.element.style.maxHeight = `${Math.max(80, Math.min(420, height - 24))}px`;
+    this.element.style.left = `${Math.max(left + 8, Math.min(bounds.left, left + width - rect.width - 8))}px`;
+    this.element.style.top = `${Math.max(top + 8, Math.min(bounds.bottom + 4, top + height - rect.height - 8))}px`;
+  }
+
+  private onOutsidePointer = (event: PointerEvent): void => {
+    const target = event.target;
+    if (this.anchor && target instanceof Node && !this.element.contains(target) && !this.anchor.contains(target)) this.toggle(false);
+  };
+  private onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") this.toggle(false);
+  };
+  private onResize = (): void => { this.placeTitleButton(); if (this.anchor) this.position(); };
 
   private render(): void {
     this.list.empty();
@@ -58,6 +157,7 @@ export class LayerPanel {
       const layer = this.annotationDocument.layers[index];
       this.list.append(this.createLayerRow(layer, index));
     }
+    if (this.anchor) this.position();
   }
 
   private createLayerRow(layer: AnnotationLayer, index: number): HTMLElement {
@@ -69,12 +169,12 @@ export class LayerPanel {
     row.classList.toggle("is-hidden", !layer.visible);
     row.classList.toggle("is-whiteboard", whiteboard);
 
-    const visibilityButton = createIconButton(layer.visible ? "eye" : "eye-off", layer.visible ? "隐藏图层" : "显示图层");
+    const visibilityButton = createIconButton(layer.visible ? "eye" : "eye-off", layer.visible ? t("隐藏图层") : t("显示图层"));
     visibilityButton.classList.toggle("is-active", layer.visible);
     visibilityButton.disabled = active;
     if (active) {
-      visibilityButton.setAttribute("aria-label", "当前编辑图层始终可见");
-      visibilityButton.title = "当前编辑图层始终可见";
+      visibilityButton.setAttribute("aria-label", t("当前编辑图层始终可见"));
+      visibilityButton.title = t("当前编辑图层始终可见");
     }
     visibilityButton.addEventListener("click", () => this.callbacks.onToggleVisibility(layer.id));
 
@@ -83,8 +183,8 @@ export class LayerPanel {
 
     const name = document.createElement("span");
     name.className = "hand-note-layer-name";
-    name.textContent = layer.name;
-    name.title = "双击重命名";
+    name.textContent = layerDisplayName(layer.name);
+    name.title = t("双击重命名");
     let longPressTimer: number | null = null;
     let longPressStart: { x: number; y: number } | null = null;
     const startRename = (event?: Event) => {
@@ -117,7 +217,11 @@ export class LayerPanel {
         }
       });
     };
-    name.addEventListener("click", (event) => event.stopPropagation());
+    name.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (whiteboard) this.callbacks.onEditWhiteboard(layer.id);
+      else if (!active) this.callbacks.onSelectLayer(layer.id);
+    });
     name.addEventListener("dblclick", startRename);
     name.addEventListener("contextmenu", startRename);
     name.addEventListener("pointerdown", (event) => {
@@ -155,7 +259,7 @@ export class LayerPanel {
     opacity.max = "100";
     opacity.step = "1";
     opacity.value = String(Math.round(layer.opacity * 100));
-    opacity.setAttribute("aria-label", "图层透明度");
+    opacity.setAttribute("aria-label", t("图层透明度"));
     opacity.className = "hand-note-layer-opacity";
     const opacityValue = document.createElement("span");
     opacityValue.className = "hand-note-layer-opacity-value";
@@ -170,23 +274,27 @@ export class LayerPanel {
     opacityRow.className = "hand-note-layer-opacity-row";
     opacityRow.append(opacity, opacityValue);
 
-    const moveUp = createIconButton("chevron-up", "上移图层");
+    const moveUp = createIconButton("chevron-up", t("上移图层"));
+    moveUp.classList.add("hand-note-layer-detail");
     moveUp.disabled = index === this.annotationDocument.layers.length - 1;
     moveUp.addEventListener("click", () => this.callbacks.onMoveLayer(layer.id, 1));
 
-    const moveDown = createIconButton("chevron-down", "下移图层");
+    const moveDown = createIconButton("chevron-down", t("下移图层"));
+    moveDown.classList.add("hand-note-layer-detail");
     moveDown.disabled = index === 0;
     moveDown.addEventListener("click", () => this.callbacks.onMoveLayer(layer.id, -1));
 
-    const deleteButton = createIconButton("trash", "删除图层");
+    const deleteButton = createIconButton("trash", t("删除图层"));
+    deleteButton.classList.add("hand-note-layer-detail");
     deleteButton.disabled = this.annotationDocument.layers.length <= 1;
     deleteButton.addEventListener("click", () => this.callbacks.onDeleteLayer(layer.id));
 
-    const editButton = createIconButton("pen", "设为当前编辑图层");
+    const editButton = createIconButton(whiteboard ? "pen" : active ? "check" : "circle", t("设为当前编辑图层"));
+    editButton.setAttribute("aria-pressed", String(active));
     editButton.classList.toggle("is-active", active);
     if (whiteboard) {
-      editButton.setAttribute("aria-label", "编辑白板图层");
-      editButton.title = "编辑白板图层";
+      editButton.setAttribute("aria-label", t("编辑白板图层"));
+      editButton.title = t("编辑白板图层");
     }
     editButton.addEventListener("click", () => {
       if (whiteboard) {

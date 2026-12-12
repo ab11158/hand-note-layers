@@ -4,7 +4,8 @@ const path = require("node:path");
 const esbuild = require("esbuild");
 
 const root = path.resolve(__dirname, "..");
-let stub = `export class Notice { constructor(message) { window.notices ||= []; window.notices.push(message); } }
+let stub = `export function getLanguage() { return 'zh'; }
+export class Notice { constructor(message) { window.notices ||= []; window.notices.push(message); } }
 export const Platform = { isMobile: false, isIosApp: false };
 export function setIcon(element, name) { element.dataset.icon = name; }
 export function normalizePath(path) { return path.replace(/\\\\/g, '/'); }
