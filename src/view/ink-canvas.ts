@@ -11,6 +11,7 @@ import {
   ShapeConnection,
   ShapeKind,
   ShapeLineStyle,
+  FunctionCurve,
   StrokePoint,
   generateId,
   getActiveLayer
@@ -22,6 +23,7 @@ import {
 } from "./selection-overlay";
 import { drawFreehandStroke } from "./freehand-renderer";
 import { ShapeOverlay } from "./shape-overlay";
+import { drawGeometry, geometryPaths, solidPoints, functionHandles, dragFunctionHandle, resizeFunctionFrame, validateFunction, FUNCTION_PRESETS } from "../model/geometry";
 
 export interface InkCanvasViewport {
   documentWidth: number;
@@ -41,6 +43,7 @@ export interface InkCanvasOptions {
   getEraserMode: () => EraserMode;
   getSelectionMode?: () => SelectionMode;
   getShapeKind?: () => ShapeKind;
+  getShapeColor?: () => string;
   getShapeLineStyle?: () => ShapeLineStyle;
   getShapeStartArrow?: () => ShapeArrowHead;
   getShapeEndArrow?: () => ShapeArrowHead;
@@ -78,11 +81,11 @@ export class InkCanvas {
   private static readonly MAX_CANVAS_DIMENSION = 16_384;
   private static readonly MAX_LASSO_POINTS = 192;
   private static readonly PENCIL_COMPATIBILITY_GUARD_MS = 500;
-  private static readonly SHAPE_DWELL_MS = 420;
+  private static readonly SHAPE_DWELL_MS = 3000;
   private static readonly SHAPE_DWELL_JITTER_PX = 4;
   private static readonly SHAPE_ANCHOR_EXIT_PX = 12;
   private static readonly SHAPE_MIN_SIZE_PX = 6;
-  private static readonly SHAPE_CLOSE_PX = 14;
+  private static readonly SHAPE_CLOSE_PX = 19;
   private static readonly ELLIPSE_CONTROL_FACTOR = 2 * (Math.sqrt(2) - 1) / 3;
   private static readonly instances = new Set<InkCanvas>();
   private static selectionClipboard: {
@@ -138,6 +141,7 @@ export class InkCanvas {
   private activeStrokeIndex = -1;
   private activeStrokeDocument: AnnotationDocument | null = null;
   private activeObjectStart: StrokePoint | null = null;
+  private activeShapeBounds: SelectionBounds | null = null;
   private activeStrokePathLength = 0;
   private activeSmoothedPressure = 0.5;
   private lastStylusActivityAt = Number.NEGATIVE_INFINITY;
@@ -433,7 +437,7 @@ export class InkCanvas {
 
   updateInputMode(): void {
     const tool = this.options.getTool();
-    if (tool !== "select" && this.hasSelection()) {
+    if (tool !== "select" && tool !== "shape" && this.hasSelection()) {
       this.cancelSelection();
     }
     if (tool !== "shape") {
@@ -513,6 +517,7 @@ export class InkCanvas {
 
   cancelSelection(): void {
     this.endSelectionTransform();
+    this.clearShapeSelection();
     this.lassoPoints = [];
     this.selectedStrokeIds.clear();
     this.selectedLayerId = null;
@@ -684,12 +689,13 @@ export class InkCanvas {
       new Notice("请先解锁所选内容");
       return;
     }
-    if (selected.length === 0 || selected.every((stroke) => stroke.color === color)) {
+    if (selected.length === 0 || selected.every((stroke) => stroke.color === color && (!stroke.functionPlot || stroke.functionPlot.curves.every(curve => curve.color === color)))) {
       return;
     }
     this.pushHistory(document);
     for (const stroke of selected) {
       stroke.color = color;
+      if (stroke.functionPlot) stroke.functionPlot.curves.forEach(curve => curve.color = color);
       if (stroke.fillColor) {
         stroke.fillColor = color;
       }
@@ -858,11 +864,59 @@ export class InkCanvas {
     };
   }
 
+  getFunctionPlots(): Array<{ id: string; label: string; curves: Array<{id:string;label:string}>; activeCurveId?:string }> {
+    return this.options.getDocument().layers.filter(l => l.visible && l.opacity > 0).flatMap(l =>
+      l.strokes.filter(s => s.functionPlot && s.pageIndex === this.options.pageIndex).map((s,i) => ({id:s.id,label:`${l.name} · 坐标图${i+1}`,activeCurveId:s.functionPlot.activeCurveId,
+        curves:s.functionPlot.curves.map((c,i)=>({id:c.id,label:`${i+1} · ${FUNCTION_PRESETS[c.kind].label}`}))})));
+  }
+
+  selectFunctionCurve(plotId:string,curveId:string):void {
+    const document=this.options.getDocument();
+    const layer=document.layers.find(l=>l.visible && l.strokes.some(s=>s.id===plotId));
+    const stroke=layer?.strokes.find(s=>s.id===plotId && s.pageIndex===this.options.pageIndex && s.functionPlot);
+    if(!stroke || !stroke.functionPlot.curves.some(c=>c.id===curveId)) return;
+    stroke.functionPlot.activeCurveId=curveId;
+    this.selectShape(layer.id,stroke.id);
+    this.render();
+    this.options.onDocumentChange(document,false);
+  }
+
+  insertFunction(curve: FunctionCurve, targetId?: string): boolean {
+    if (!validateFunction(curve) || this.isInteracting()) return false;
+    const document=this.options.getDocument();
+    let layer=targetId ? document.layers.find(l => l.visible && l.opacity>0 && l.strokes.some(s=>s.id===targetId)) : getActiveLayer(document);
+    let plot=targetId ? layer?.strokes.find(s=>s.id===targetId && s.pageIndex===this.options.pageIndex && s.functionPlot) : undefined;
+    if (!layer || (targetId && (!plot || plot.locked || plot.functionPlot!.curves.length >= 24))) {
+      new Notice("请先选择当前页面中可编辑的坐标图（每图最多 24 条函数）");
+      return false;
+    }
+    this.commitTextEditor();
+    this.pushHistory(document);
+    if (!plot) {
+      const v=this.currentViewport(this.canvas.getBoundingClientRect());
+      const left=(v.offsetX+v.width*0.15)/v.documentWidth,top=(v.offsetY+v.height*0.15)/v.documentHeight;
+      const right=Math.min(1,(v.offsetX+v.width*0.85)/v.documentWidth),bottom=Math.min(1,(v.offsetY+v.height*0.85)/v.documentHeight);
+      plot={id:generateId(),tool:"shape",shape:"function",color:curve.color,size:Math.max(1,this.options.getSize()),opacity:1,
+        pageIndex:this.options.pageIndex,points:this.rectanglePoints({minX:left,minY:top,maxX:right,maxY:bottom}),
+        functionPlot:{range:{xmin:-8,xmax:8,ymin:-5,ymax:5},curves:[]}};
+      layer.strokes.push(plot);
+    }
+    const id=generateId();
+    plot.functionPlot!.curves.push({...curve,id,params:{...curve.params}});
+    plot.functionPlot!.activeCurveId=id;
+    this.strokeBounds.delete(plot);
+    this.selectShape(layer.id,plot.id);
+    this.render();
+    this.options.onDocumentChange(document,false);
+    return true;
+  }
+
   private cloneStroke(stroke: AnnotationStroke, generateNewId = true): AnnotationStroke {
     return {
       ...stroke,
       id: generateNewId ? generateId() : stroke.id,
       points: stroke.points.map((point) => ({ ...point })),
+      functionPlot: stroke.functionPlot ? JSON.parse(JSON.stringify(stroke.functionPlot)) : undefined,
       startConnection: stroke.startConnection ? { ...stroke.startConnection } : undefined,
       endConnection: stroke.endConnection ? { ...stroke.endConnection } : undefined
     };
@@ -984,6 +1038,7 @@ export class InkCanvas {
 
   setSelectedShapeLineStyle(style: ShapeLineStyle): boolean {
     return this.updateSelectedShapes((stroke) => {
+      if (stroke.functionPlot) return false;
       if (stroke.lineStyle === style) {
         return false;
       }
@@ -1005,6 +1060,14 @@ export class InkCanvas {
         }
         stroke.endArrow = arrow;
       }
+      return true;
+    });
+  }
+
+  setSelectedShapeColor(color: string): boolean {
+    return this.updateSelectedShapes(stroke => {
+      if (stroke.functionPlot || stroke.color === color) return false;
+      stroke.color=color;
       return true;
     });
   }
@@ -1160,6 +1223,7 @@ export class InkCanvas {
   }
 
   private beginSelectionTransform(event: PointerEvent, handle: string): void {
+    if (event.pointerType === "touch") { this.startPointerSession(event, "pointer"); return; }
     if (
       !this.selectionBounds ||
       !this.selectedLayerId ||
@@ -1600,6 +1664,7 @@ export class InkCanvas {
 
   undo(): void {
     this.finalizeActiveStroke();
+    this.flushDocumentPublish();
     const previous = this.undoStack.pop();
     if (!previous) {
       return;
@@ -1633,6 +1698,7 @@ export class InkCanvas {
 
   redo(): void {
     this.finalizeActiveStroke();
+    this.flushDocumentPublish();
     const next = this.redoStack.pop();
     if (!next) {
       return;
@@ -1922,6 +1988,7 @@ export class InkCanvas {
     stroke: AnnotationStroke,
     viewport: InkCanvasViewport
   ): void {
+    if (drawGeometry(context, stroke, viewport.documentWidth, viewport.documentHeight, viewport.offsetX, viewport.offsetY)) return;
     const points = stroke.points.map((point) => ({
       x: point.x * viewport.documentWidth - viewport.offsetX,
       y: point.y * viewport.documentHeight - viewport.offsetY
@@ -2171,11 +2238,12 @@ export class InkCanvas {
       ? this.defaultTextEnd(point, viewport)
       : { ...point };
     this.activeObjectStart = { ...point };
+    this.activeShapeBounds = this.boundsForPoints([point]);
     this.activeStrokeIndex = layer.strokes.length;
     this.activeStroke = {
       id: generateId(),
       tool,
-      color: this.options.getColor(),
+      color: tool === "shape" ? this.options.getShapeColor?.() ?? this.options.getColor() : this.options.getColor(),
       size: this.options.getSize(),
       opacity: 1,
       points:
@@ -2201,11 +2269,9 @@ export class InkCanvas {
     this.activeStrokeLayerOpacity = layer.opacity;
     this.activeStrokeDocument = this.options.getDocument();
     layer.strokes.push(this.activeStroke);
-    if (tool === "shape" && shapeKind === "line") {
+    if (tool === "shape" && (shapeKind === "line" || shapeKind === "curve")) {
+      if (shapeKind === "curve") this.activeStroke.shape = "smooth-path";
       this.startPolylineState(this.activeStroke, point);
-    }
-    if (tool === "shape" && shapeKind === "curve") {
-      this.startCurveState(this.activeStroke, point);
     }
     if (tool === "shape" && this.isConnector(this.activeStroke)) {
       this.attachConnectorEndpoint(layer, this.activeStroke, "start");
@@ -2225,12 +2291,20 @@ export class InkCanvas {
       return;
     }
     if (stroke.tool === "shape") {
-      if (this.polylineState?.strokeId === stroke.id) {
+      if (stroke.shape === "free-curve") {
+        const last = stroke.points[stroke.points.length - 1];
+        if (this.shapePointDistance(last, point, this.activeViewport) >= 5) stroke.points.push(point);
+        if (stroke.points.length > 192) stroke.points = stroke.points.filter((_,i) => i % 2 === 0 || i === stroke.points.length - 1);
+      } else if (this.polylineState?.strokeId === stroke.id) {
         this.updatePolylineShape(stroke, point);
       } else if (this.curveState?.strokeId === stroke.id) {
         this.updateCurveShape(stroke, point);
       } else {
-        stroke.points = this.shapePoints(start, point, stroke.shape ?? "rectangle");
+        if (!this.isConnector(stroke) && stroke.shape !== "point") {
+          this.activeShapeBounds = this.unionBounds(this.activeShapeBounds, this.boundsForPoints([point]));
+          const b=this.activeShapeBounds;
+          stroke.points=this.shapePoints({x:b.minX,y:b.minY,pressure:.5},{x:b.maxX,y:b.maxY,pressure:.5},stroke.shape ?? "rectangle");
+        } else stroke.points = this.shapePoints(start, point, stroke.shape ?? "rectangle");
         const layer = this.activeStrokeLayerId
           ? this.options.getDocument().layers.find((item) => item.id === this.activeStrokeLayerId)
           : undefined;
@@ -2256,6 +2330,15 @@ export class InkCanvas {
     kind: ShapeKind
   ): StrokePoint[] {
     const point = (x: number, y: number): StrokePoint => ({ x, y, pressure: 0.5 });
+    let solidEnd = end;
+    if (kind === "sphere") {
+      const v=this.activeViewport ?? this.currentViewport(this.canvas.getBoundingClientRect());
+      const d=Math.max(Math.abs(end.x-start.x)*v.documentWidth,Math.abs(end.y-start.y)*v.documentHeight);
+      solidEnd=point(start.x+(Math.sign(end.x-start.x)||1)*d/v.documentWidth,start.y+(Math.sign(end.y-start.y)||1)*d/v.documentHeight);
+    }
+    const solid = solidPoints(kind, start, solidEnd);
+    if (solid) return solid;
+    if (kind === "free-curve" || kind === "point") return [{ ...start }];
     if (kind === "line" || kind === "polyline" || kind === "connector-straight") {
       return [{ ...start }, { ...end }];
     }
@@ -2435,7 +2518,7 @@ export class InkCanvas {
           (current.x - anchor.x) * viewport.documentWidth
         );
         const delta = Math.abs(Math.atan2(Math.sin(outgoing - incoming), Math.cos(outgoing - incoming)));
-        if (delta > Math.PI / 22.5) {
+        if (delta >= Math.PI / 12 || stroke.shape === "smooth-path") {
           state.committed.push({ ...anchor });
         }
         state.dwellAnchor = null;
@@ -2444,12 +2527,11 @@ export class InkCanvas {
       }
     }
     const first = state.committed[0];
-    const canClose = state.committed.length >= 3 &&
-      this.shapePointDistance(current, first, viewport) <= InkCanvas.SHAPE_CLOSE_PX;
+    const canClose = this.canCloseShape(state.committed, current, viewport);
     const preview = canClose ? { ...first } : { ...current };
     stroke.closed = canClose || undefined;
     stroke.points = [...state.committed.map((point) => ({ ...point })), preview];
-    stroke.shape = state.committed.length > 1 ? "polyline" : "line";
+    if (stroke.shape !== "smooth-path") stroke.shape = state.committed.length > 1 ? "polyline" : "line";
     this.strokeBounds.delete(stroke);
     this.schedulePolylineDwell(stroke);
   }
@@ -2502,14 +2584,13 @@ export class InkCanvas {
     const first = points[0];
     const current = state.current;
     const viewport = this.activeViewport ?? this.currentViewport(this.canvas.getBoundingClientRect());
-    const closes = points.length >= 3 &&
-      this.shapePointDistance(current, first, viewport) <= InkCanvas.SHAPE_CLOSE_PX;
+    const closes = this.canCloseShape(points, current, viewport);
     const last = points[points.length - 1];
     if (!closes && this.shapePointDistance(current, last, viewport) >= 1) {
       points.push({ ...current });
     }
     stroke.points = points.length >= 2 ? points : [{ ...first }, { ...current }];
-    stroke.shape = stroke.points.length > 2 ? "polyline" : "line";
+    if (stroke.shape !== "smooth-path") stroke.shape = stroke.points.length > 2 ? "polyline" : "line";
     stroke.closed = closes || undefined;
     this.strokeBounds.delete(stroke);
     this.polylineState = null;
@@ -2637,6 +2718,13 @@ export class InkCanvas {
       (first.x - second.x) * viewport.documentWidth,
       (first.y - second.y) * viewport.documentHeight
     );
+  }
+
+  private canCloseShape(points: StrokePoint[], current: StrokePoint, viewport: InkCanvasViewport): boolean {
+    if (points.length < 3 || this.shapePointDistance(current,points[0],viewport)>InkCanvas.SHAPE_CLOSE_PX) return false;
+    let area=0;
+    points.forEach((point,i)=>{const next=points[(i+1)%points.length];area+=point.x*next.y-next.x*point.y;});
+    return Math.abs(area)*viewport.documentWidth*viewport.documentHeight/2 >= 36;
   }
 
   private showShapeDwellMarker(point: StrokePoint): void {
@@ -2838,7 +2926,7 @@ export class InkCanvas {
     viewport: InkCanvasViewport
   ): boolean {
     const bounds = this.getStrokeBounds(stroke);
-    if (stroke.shape === "rectangle" || stroke.shape === "ellipse") {
+    if (stroke.shape === "rectangle" || stroke.shape === "ellipse" || stroke.shape === "function") {
       return this.pointInBounds(point, bounds);
     }
     return this.strokeHitTest(stroke, point, Math.max(12, stroke.size / 2 + 8));
@@ -2868,7 +2956,7 @@ export class InkCanvas {
       return;
     }
     this.cancelSelection();
-    this.selectionOverlay.setContext("selection");
+    this.selectionOverlay.setContext("shape");
     this.selectedShapeLayerId = layerId;
     this.selectedShapeId = strokeId;
     const selected = stroke.groupId
@@ -2920,6 +3008,7 @@ export class InkCanvas {
   }
 
   private beginShapeAnchorDrag(event: PointerEvent, pointIndex: number): void {
+    if (event.pointerType === "touch") { this.startPointerSession(event, "pointer"); return; }
     if (!this.selectedShapeId || !this.selectedShapeLayerId) {
       return;
     }
@@ -2927,7 +3016,7 @@ export class InkCanvas {
       .getDocument()
       .layers.find((candidate) => candidate.id === this.selectedShapeLayerId);
     const stroke = layer?.strokes.find((candidate) => candidate.id === this.selectedShapeId);
-    if (!layer || !stroke || !stroke.points[pointIndex]) {
+    if (!layer || !stroke || (!stroke.points[pointIndex] && !(stroke.functionPlot && functionHandles(stroke)[pointIndex - 4]))) {
       return;
     }
     if (stroke.locked) {
@@ -2972,9 +3061,32 @@ export class InkCanvas {
     }
     const viewport = this.currentViewport(this.canvas.getBoundingClientRect());
     const rect = this.canvas.getBoundingClientRect();
-    stroke.points[state.pointIndex] = this.pointFromEvent(event, rect, viewport);
+    const point = this.pointFromEvent(event, rect, viewport);
+    if (stroke.functionPlot && state.pointIndex >= 4) {
+      dragFunctionHandle(stroke, state.pointIndex - 4, point);
+    } else if (stroke.functionPlot) {
+      // Plot corner handles resize the frame; parameter controls edit curves independently.
+      const source = state.historyDocument.layers.find(l => l.id === state.layerId)?.strokes.find(s => s.id === stroke.id);
+      if (source) {
+        const resized=resizeFunctionFrame(source,state.pointIndex,point);
+        if (resized && this.shapePointDistance(resized[0],resized[1],viewport)>=40 && this.shapePointDistance(resized[0],resized[3],viewport)>=40) stroke.points=resized;
+      }
+    } else if (stroke.shape === "circle" || stroke.shape === "ellipse") {
+      const opposite=stroke.points[(state.pointIndex+2)%4];
+      const center={x:(point.x+opposite.x)/2,y:(point.y+opposite.y)/2,pressure:0.5};
+      if (state.pointIndex%2===0) {
+        const ry=Math.abs(point.y-opposite.y)/2;
+        const rx=stroke.shape==="circle" ? ry*viewport.documentHeight/viewport.documentWidth : Math.abs(stroke.points[1].x-stroke.points[3].x)/2;
+        stroke.points=[{...center,y:center.y-ry},{...center,x:center.x+rx},{...center,y:center.y+ry},{...center,x:center.x-rx}];
+      } else {
+        const rx=Math.abs(point.x-opposite.x)/2;
+        const ry=stroke.shape==="circle" ? rx*viewport.documentWidth/viewport.documentHeight : Math.abs(stroke.points[0].y-stroke.points[2].y)/2;
+        stroke.points=[{...center,y:center.y-ry},{...center,x:center.x+rx},{...center,y:center.y+ry},{...center,x:center.x-rx}];
+      }
+    } else stroke.points[state.pointIndex] = point;
     this.strokeBounds.delete(stroke);
     this.updateAttachedConnectors(this.options.getDocument(), new Set([stroke.id]));
+    this.refreshSelectionBounds();
     this.render();
   };
 
@@ -3026,7 +3138,7 @@ export class InkCanvas {
       y: (start.y + end.y) / 2,
       pressure: 0.5
     });
-    stroke.shape = "polyline";
+    if (stroke.shape !== "smooth-path" && stroke.shape !== "free-curve") stroke.shape = "polyline";
     this.strokeBounds.delete(stroke);
     this.refreshSelectionBounds();
     this.render();
@@ -3037,7 +3149,7 @@ export class InkCanvas {
     const document = this.options.getDocument();
     const layer = document.layers.find((item) => item.id === this.selectedShapeLayerId);
     const stroke = layer?.strokes.find((item) => item.id === this.selectedShapeId);
-    if (!layer || !stroke || stroke.locked || stroke.points.length <= 2) {
+    if (!layer || !stroke || stroke.locked || stroke.functionPlot || solidPoints(stroke.shape, stroke.points[0], stroke.points[0]) || stroke.points.length <= 2) {
       return;
     }
     this.pushHistory(document);
@@ -3048,7 +3160,7 @@ export class InkCanvas {
     if (pointIndex >= stroke.points.length) {
       stroke.endConnection = undefined;
     }
-    stroke.shape = stroke.points.length === 2 && !stroke.closed ? "line" : "polyline";
+    if (stroke.shape !== "smooth-path" && stroke.shape !== "free-curve") stroke.shape = stroke.points.length === 2 && !stroke.closed ? "line" : "polyline";
     this.strokeBounds.delete(stroke);
     this.refreshSelectionBounds();
     this.render();
@@ -3060,6 +3172,7 @@ export class InkCanvas {
     layer: AnnotationLayer,
     stroke: AnnotationStroke
   ): void {
+    if (event.pointerType === "touch") return;
     const members = stroke.groupId
       ? layer.strokes.filter((item) => item.groupId === stroke.groupId)
       : [stroke];
@@ -3409,7 +3522,7 @@ export class InkCanvas {
     if (tool === "hand") {
       return;
     }
-    if (tool !== "select" && tool !== "text" && this.hasSelection()) {
+    if (tool !== "select" && tool !== "text" && tool !== "shape" && this.hasSelection()) {
       this.cancelSelection();
     }
     const document = this.options.getDocument();
@@ -3459,6 +3572,10 @@ export class InkCanvas {
       if (existing) {
         this.selectShape(layer.id, existing.id);
         this.beginShapeMove(event, layer, existing);
+        return;
+      }
+      if (this.selectedShapeId) {
+        this.cancelSelection();
         return;
       }
       this.clearShapeSelection();
@@ -3821,7 +3938,7 @@ export class InkCanvas {
     this.pushHistoryEntry({
       kind: "stroke-add",
       layerId,
-      stroke,
+      stroke: stroke.tool === "shape" || stroke.tool === "text" ? this.cloneStroke(stroke, false) : stroke,
       index: strokeIndex
     });
     this.clearActiveStrokeMetadata();
@@ -3830,6 +3947,14 @@ export class InkCanvas {
   }
 
   private finalizeShapeStroke(stroke: AnnotationStroke): boolean {
+    if (stroke.shape === "point") return true;
+    if (stroke.shape === "free-curve" && stroke.points.length >= 3) {
+      const viewport=this.activeViewport ?? this.currentViewport(this.canvas.getBoundingClientRect());
+      if (this.canCloseShape(stroke.points,stroke.points[stroke.points.length-1],viewport)) {
+        stroke.points.pop(); stroke.closed=true;
+      }
+      return true;
+    }
     if (this.polylineState?.strokeId === stroke.id) {
       this.finalizePolylineStroke(stroke);
     }
@@ -3837,7 +3962,7 @@ export class InkCanvas {
     const bounds = this.boundsForPoints(stroke.points);
     const width = (bounds.maxX - bounds.minX) * viewport.documentWidth;
     const height = (bounds.maxY - bounds.minY) * viewport.documentHeight;
-    if (stroke.shape === "line" || stroke.shape === "polyline") {
+    if (stroke.shape === "line" || stroke.shape === "polyline" || stroke.shape === "smooth-path") {
       return Math.max(width, height) >= InkCanvas.SHAPE_MIN_SIZE_PX;
     }
     return width >= InkCanvas.SHAPE_MIN_SIZE_PX && height >= InkCanvas.SHAPE_MIN_SIZE_PX;
@@ -4008,10 +4133,11 @@ export class InkCanvas {
     const pixelX = point.x * viewport.documentWidth;
     const pixelY = point.y * viewport.documentHeight;
 
-    const geometryPoints = this.strokeGeometryPoints(stroke);
-    for (let index = 1; index < geometryPoints.length; index += 1) {
-      const start = geometryPoints[index - 1];
-      const end = geometryPoints[index];
+    const paths = geometryPaths(stroke)?.map(path => path.points) ?? [this.strokeGeometryPoints(stroke)];
+    const geometryPoints = paths[0] ?? [];
+    for (const path of paths) for (let index = 1; index < path.length; index += 1) {
+      const start = path[index - 1];
+      const end = path[index];
       const distance = this.distanceToSegment(
         pixelX,
         pixelY,
@@ -4051,6 +4177,8 @@ export class InkCanvas {
   }
 
   private strokeGeometryPoints(stroke: AnnotationStroke): StrokePoint[] {
+    const geometry = geometryPaths(stroke);
+    if (geometry) return [...stroke.points, ...geometry.flatMap(path => path.points)];
     if (stroke.shape !== "curve" || stroke.points.length !== 3) {
       return stroke.points;
     }
@@ -4243,6 +4371,8 @@ export class InkCanvas {
   private shouldRescueOrphanPenMove(event: PointerEvent): boolean {
     return (
       this.activePointerId === null &&
+      !this.shapeEditState &&
+      !this.selectionTransformState &&
       event.pointerType === "pen" &&
       this.shouldOwnPencilPoint(event) &&
       ((event.buttons & 1) === 1 || event.pressure > 0.01)
@@ -4279,7 +4409,7 @@ export class InkCanvas {
     clientY: number,
     target: EventTarget | null
   ): boolean {
-    if (target === this.canvas || this.canvas.contains(target as Node | null)) {
+    if (target === this.canvas || (target instanceof Node && this.canvas.contains(target))) {
       return true;
     }
     if (target instanceof Element) {
@@ -4455,7 +4585,7 @@ export class InkCanvas {
       ...document,
       layers: document.layers.map((layer) => ({
         ...layer,
-        strokes: layer.strokes.slice()
+        strokes: layer.strokes.map(stroke => this.cloneStroke(stroke, false))
       }))
     };
   }
@@ -5002,12 +5132,13 @@ export class InkCanvas {
     if (!this.boundsIntersect(strokeBounds, lassoBounds)) {
       return false;
     }
-    if (stroke.points.some((point) => this.pointInPolygon(point, this.lassoPoints))) {
+    const paths=geometryPaths(stroke)?.map(path=>path.points) ?? [this.strokeGeometryPoints(stroke)];
+    if (paths.some(path=>path.some((point) => this.pointInPolygon(point, this.lassoPoints)))) {
       return true;
     }
-    for (let strokeIndex = 1; strokeIndex < stroke.points.length; strokeIndex += 1) {
-      const strokeStart = stroke.points[strokeIndex - 1];
-      const strokeEnd = stroke.points[strokeIndex];
+    for (const path of paths) for (let strokeIndex = 1; strokeIndex < path.length; strokeIndex += 1) {
+      const strokeStart = path[strokeIndex - 1];
+      const strokeEnd = path[strokeIndex];
       for (let lassoIndex = 0; lassoIndex < this.lassoPoints.length; lassoIndex += 1) {
         const lassoStart = this.lassoPoints[lassoIndex];
         const lassoEnd = this.lassoPoints[(lassoIndex + 1) % this.lassoPoints.length];
@@ -5155,6 +5286,7 @@ export class InkCanvas {
   }
 
   private clearActiveStrokeMetadata(): void {
+    this.activeShapeBounds = null;
     this.activeStrokeLayerId = null;
     this.activeStrokeLayerOpacity = 1;
     this.activeStrokeIndex = -1;

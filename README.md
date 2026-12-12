@@ -35,6 +35,19 @@ supported through the funding link shown in the plugin directory and manifest.
 
 ## Release notes
 
+### 0.12.0
+
+- Added planar, solid and function tabs in the compact geometry menu, with
+  independent drawing colors and solid, dotted or dashed strokes.
+- Added eight editable solid templates and twelve common function families.
+  Function plots support new axes or appending to existing axes, with draggable
+  parameter controls for position, slope, opening, amplitude and period.
+- Added three-second dwell nodes, 15-degree line/corner decisions, smooth
+  multi-node curves, free curves and approximately 19 CSS-pixel endpoint closure.
+- Geometry controls, undo/redo, cross-note clipboard, annotation JSON, SVG and
+  PDF rendering use the same mathematical geometry. Original files stay read-only.
+- Preserved the four quick ink colors and dedicated Pencil writing pipeline.
+
 ### 0.10.5
 
 - Resolved the blocking community-review checks without changing the Pencil
@@ -65,7 +78,7 @@ HandLayers 是一个 Obsidian 插件，用于在 Markdown 和 PDF 文件上添�
 - 多个笔记层默认按 `图层1`、`图层2`、`图层3` 递增命名，笔按钮指定唯一的当前编辑层；当前编辑层始终可见。
 - 桌面端双击、iPad 长按图层名称可以重命名。
 - 图层显示、隐藏、重命名、排序和 0% 到 100% 的整数透明度调整；滑条独占第二行，在 iPad 上保持完整可操作。
-- 文本框统一使用固定在原文本位置的编辑框；输入实时回显到画布，选中文本后可用颜色槽改色并通过选区锚点缩放。图形支持直线/驻留折线、矩形、椭圆、圆、三点曲线和常见教学图形，并可组合实线、点线或虚线。
+- 文本框统一使用固定在原文本位置的编辑框；输入实时回显到画布，选中文本后可用颜色槽改色并通过选区锚点缩放。图形按平面图、立体图和函数分类，支持独立画线颜色以及实线、点线、虚线；抬笔后显示紫色控制点，可拖动形状、顶点和函数参数，点击空白确认。手指只导航，不绘制或变形图形。
 - 独立图片处理入口支持从 PDF 原始底图或临时白板可见区域生成派生图片。原始文件保持只读，处理结果和源图写入 `.hand-note-layers/assets`；支持 Lab 色差智能选区、连续/整图同色、增加/减少/反向/清除、扩大/收缩/平滑/羽化、背景换白和自定义填充、清理笔、受控除噪、裁剪、旋转、翻转、文字拉直与四角透视。
 - 保存后的白板可通过图层笔按钮重新编辑；眼睛控制白底与笔迹整体显示或隐藏。只有点击普通图层的笔按钮切换编辑层时，正在编辑的白板才会保存当前修改并自动隐藏。
 - 套索选区抬笔后按实际内容显示高对比度矩形、8 个缩放锚点和旋转柄，操作菜单立即出现。菜单中的“复制”会偏移约12px生成并选中副本，“拷贝”写入可跨笔记、页面和白板使用的插件剪贴板，“剪切”写入剪贴板并删除原对象；工具栏粘贴按钮或空白画布长按可把内容贴到当前可编辑图层。另支持删除、改色、截屏、锁定、编组、层级、对齐和分布。手指长按文本可直接选中，Pencil 在文本或套索工具下长按文本可选中。

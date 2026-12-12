@@ -26,8 +26,22 @@ jobs:
       - name: Build plugin
         run: npm run build
 
+      - name: Test geometry and function model
+        run: npm test
+
+      - name: Package install and source archives
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./manifest.json').version")
+          test "$VERSION" = "$GITHUB_REF_NAME"
+          mkdir -p release/hand-note-layers
+          cp main.js manifest.json styles.css release/hand-note-layers/
+          (cd release && zip -qr "../handlayers-${VERSION}.zip" hand-note-layers)
+          git archive --format=zip --prefix=HandLayers/ HEAD -o "handlayers-${VERSION}-source.zip"
+
       - name: Create release
         uses: ncipollo/release-action@v1
         with:
-          artifacts: "main.js,manifest.json,styles.css"
+          artifacts: "main.js,manifest.json,styles.css,handlayers-*.zip"
+          bodyFile: RELEASE-NOTES.md
           token: ${{ secrets.GITHUB_TOKEN }}

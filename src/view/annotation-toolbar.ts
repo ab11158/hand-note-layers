@@ -7,6 +7,9 @@ import {
   ShapeKind,
   ShapeLineStyle
 } from "../model/annotation";
+import { FunctionCurve } from "../model/annotation";
+import { SOLID_SHAPES } from "../model/geometry";
+import { GeometryMenu, FunctionPlotChoice } from "./geometry-menu";
 import {
   createIconButton,
   createLabeledSlider,
@@ -24,6 +27,7 @@ export interface AnnotationToolbarOptions {
   initialEraserMode: EraserMode;
   initialSelectionMode: SelectionMode;
   initialShapeKind: ShapeKind;
+  initialShapeColor?: string;
   initialShapeLineStyle: ShapeLineStyle;
   initialShapeStartArrow: ShapeArrowHead;
   initialShapeEndArrow: ShapeArrowHead;
@@ -40,6 +44,10 @@ export interface AnnotationToolbarOptions {
   onShapeLineStyleChange: (style: ShapeLineStyle) => void;
   onShapeArrowChange: (position: "start" | "end", arrow: ShapeArrowHead) => void;
   onShapeFillChange: (enabled: boolean) => void;
+  onShapeColorChange?: (color: string) => void;
+  getFunctionPlots?: () => FunctionPlotChoice[];
+  onSelectFunctionCurve?: (plotId:string,curveId:string) => void;
+  onFunctionInsert?: (curve: FunctionCurve, targetId?: string) => boolean;
   onPaste: () => void;
   onWhiteboard: () => void;
   onImageProcess?: () => void;
@@ -100,6 +108,7 @@ export class AnnotationToolbar {
   private readonly selectionMenu: HTMLDivElement;
   private readonly selectionModeButtons = new Map<SelectionMode, HTMLButtonElement>();
   private readonly shapeMenu: HTMLDivElement;
+  private readonly geometryMenu: GeometryMenu;
   private readonly commonShapeMenu: HTMLDivElement;
   private readonly shapeKindButtons = new Map<ShapeKind, HTMLButtonElement>();
   private readonly shapeLineStyleButtons = new Map<ShapeLineStyle, HTMLButtonElement>();
@@ -141,20 +150,20 @@ export class AnnotationToolbar {
       this.createSelectionModeButton("rectangle", "框选", "box-select"),
       this.createSelectionModeButton("free", "自由套索", "lasso-select")
     );
-    this.shapeMenu = document.createElement("div");
-    this.shapeMenu.className = "hand-note-eraser-menu hand-note-shape-menu";
-    this.shapeMenu.append(
-      this.createMenuHeading("形状"),
-      this.createShapeKindButton("line", "直线与折线", "minus"),
-      this.createShapeKindButton("ellipse", "椭圆", "circle"),
-      this.createShapeKindButton("circle", "圆", "circle-dot"),
-      this.createShapeKindButton("rectangle", "矩形", "square"),
-      this.createShapeKindButton("curve", "三点曲线", "activity"),
-      this.createMenuHeading("线型"),
-      this.createShapeLineStyleButton("solid", "实线"),
-      this.createShapeLineStyleButton("dotted", "点线"),
-      this.createShapeLineStyleButton("dashed", "虚线")
-    );
+    this.geometryMenu = new GeometryMenu({
+      kind: this.currentShapeKind, style: this.currentShapeLineStyle, color: options.initialShapeColor ?? options.initialColor,
+      onKind: kind => { options.onShapeKindChange(kind); this.setShapeKind(kind); options.onToolChange("shape"); },
+      onStyle: style => { options.onShapeLineStyleChange(style); this.setShapeLineStyle(style); },
+      onColor: color => options.onShapeColorChange?.(color),
+      getTargets: () => options.getFunctionPlots?.() ?? [],
+      onSelectCurve: (plot,curve) => options.onSelectFunctionCurve?.(plot,curve),
+      onFunction: (curve,target) => {
+        options.onToolChange("shape");
+        return options.onFunctionInsert?.(curve,target) ?? false;
+      }
+    });
+    this.shapeMenu = this.geometryMenu.element;
+    this.shapeMenu.addEventListener("function-inserted", () => this.closeFloatingMenu(this.shapeMenu));
     this.commonShapeMenu = document.createElement("div");
     this.commonShapeMenu.className = "hand-note-eraser-menu hand-note-common-shape-menu";
     this.commonShapeMenu.append(
@@ -300,6 +309,7 @@ export class AnnotationToolbar {
     this.toolButtons.set("text", textButton);
     const shapeButton = createIconButton("shapes", "图形");
     shapeButton.addEventListener("click", () => {
+      this.geometryMenu.refreshTargets();
       if (this.currentTool !== "shape") {
         options.onToolChange("shape");
       }
@@ -516,6 +526,7 @@ export class AnnotationToolbar {
   }
 
   setShapeKind(kind: ShapeKind): void {
+    this.geometryMenu.setKind(kind);
     this.currentShapeKind = kind;
     for (const [candidate, button] of this.shapeKindButtons) {
       button.classList.toggle("is-active", candidate === kind);
@@ -529,6 +540,7 @@ export class AnnotationToolbar {
   }
 
   setShapeLineStyle(style: ShapeLineStyle): void {
+    this.geometryMenu.setStyle(style);
     this.currentShapeLineStyle = style;
     for (const [candidate, button] of this.shapeLineStyleButtons) {
       button.classList.toggle("is-active", candidate === style);
@@ -712,6 +724,12 @@ export class AnnotationToolbar {
   }
 
   private shapeKindLabel(kind: ShapeKind): string {
+    const solid = SOLID_SHAPES.find(s => s.kind === kind);
+    if (solid) return solid.label;
+    if (kind === "function") return "函数";
+    if (kind === "free-curve") return "自由曲线";
+    if (kind === "smooth-path") return "节点曲线";
+    if (kind === "point") return "点";
     return {
       line: "直线与折线",
       polyline: "折线",
@@ -734,6 +752,11 @@ export class AnnotationToolbar {
   }
 
   private shapeKindIcon(kind: ShapeKind): string {
+    const solid = SOLID_SHAPES.find(s => s.kind === kind);
+    if (solid) return solid.icon;
+    if (kind === "function") return "chart-spline";
+    if (kind === "free-curve" || kind === "smooth-path") return "spline";
+    if (kind === "point") return "dot";
     return {
       line: "minus",
       polyline: "route",

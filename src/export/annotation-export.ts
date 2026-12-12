@@ -4,6 +4,7 @@ import { AnnotationDocument, cloneDocument } from "../model/annotation";
 import { getAnnotationPath, loadAnnotation } from "../storage/annotation-store";
 import { drawFreehandStroke } from "../view/freehand-renderer";
 import { readImageAsset } from "../storage/image-asset-store";
+import { drawGeometry, geometryPaths } from "../model/geometry";
 
 const EXPORT_ROOT = "HandLayers 导出";
 const ELLIPSE_CONTROL_FACTOR = 2 * (Math.sqrt(2) - 1) / 3;
@@ -171,6 +172,16 @@ function strokeSvg(
           .join("")}</text>`;
       }
       if (stroke.tool === "shape") {
+        const geometry = geometryPaths(stroke);
+        if (geometry) {
+          return geometry.map((part) => {
+            const d = part.points.map((p, i) => `${i ? "L" : "M"}${p.x * 1000},${p.y * 1000}`).join(" ");
+            const style = part.lineStyle ?? stroke.lineStyle;
+            const size = part.thin ? Math.max(0.7, stroke.size * 0.45) : stroke.size;
+            const dash = style === "dashed" ? `${Math.max(6,size*3)} ${Math.max(4,size*2)}` : style === "dotted" ? `${Math.max(1,size*0.4)} ${Math.max(4,size*2)}` : "";
+            return `<path d="${d}" fill="none" stroke="${xmlEscape(part.color ?? stroke.color)}" stroke-width="${size}" stroke-linecap="round" stroke-linejoin="round" opacity="${opacity}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
+          }).join("");
+        }
         const pixels = stroke.points.map((point) => ({
           x: point.x * 1000,
           y: point.y * 1000
@@ -415,6 +426,10 @@ function drawCanvasStroke(
     return;
   }
   if (stroke.tool === "shape") {
+    if (drawGeometry(context, stroke, width, height)) {
+      context.restore();
+      return;
+    }
     const points = stroke.points.map((point) => ({
       x: point.x * width,
       y: point.y * height

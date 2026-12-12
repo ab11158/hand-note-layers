@@ -1,4 +1,5 @@
 import { App, TFile, normalizePath } from "obsidian";
+import { readFunctionPlot } from "../model/geometry";
 import {
   AnnotationImage,
   AnnotationDocument,
@@ -123,6 +124,7 @@ function migrateDocument(value: unknown, sourcePath: string): AnnotationDocument
               : [],
             pageIndex: stroke.pageIndex,
             shape: stroke.shape,
+            functionPlot: readFunctionPlot(stroke.functionPlot),
             lineStyle: stroke.lineStyle,
             startArrow: stroke.startArrow,
             endArrow: stroke.endArrow,

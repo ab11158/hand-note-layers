@@ -1,6 +1,7 @@
 import { AnnotationStroke } from "../model/annotation";
 import type { InkCanvasViewport } from "./ink-canvas";
 import { setControlTooltip } from "./ui";
+import { functionHandles } from "../model/geometry";
 
 export class ShapeOverlay {
   readonly element: HTMLDivElement;
@@ -45,12 +46,22 @@ export class ShapeOverlay {
       return;
     }
     this.element.replaceChildren();
-    const points = this.stroke.points;
+    const parameterHandles = functionHandles(this.stroke);
+    const points = [...this.stroke.points, ...parameterHandles.map(h => h.point)];
+    const guides = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    guides.classList.add("hand-note-shape-guides");
+    const guidePoints = this.stroke.functionPlot ? [...this.stroke.points, this.stroke.points[0]] : this.stroke.points;
+    const guide = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    guide.setAttribute("points", guidePoints.map(p => `${p.x*this.viewport!.documentWidth-this.viewport!.offsetX},${p.y*this.viewport!.documentHeight-this.viewport!.offsetY}`).join(" "));
+    guides.append(guide);
+    this.element.append(guides);
     points.forEach((point, pointIndex) => {
       const handle = document.createElement("button");
       handle.type = "button";
       handle.className = "hand-note-shape-anchor is-visible";
-      setControlTooltip(handle, `调整路径控制点 ${pointIndex + 1}`);
+      const parameter = this.stroke!.functionPlot ? parameterHandles[pointIndex - 4] : undefined;
+      setControlTooltip(handle, parameter?.label ?? (this.stroke!.functionPlot ? "调整坐标图大小" : `调整图形控制点 ${pointIndex + 1}`));
+      if (parameter) handle.classList.add("is-function-parameter");
       this.position(handle, point.x, point.y);
       handle.addEventListener("pointerdown", (event) => {
         event.preventDefault();
@@ -58,6 +69,7 @@ export class ShapeOverlay {
         this.onHandleStart(event, pointIndex);
       });
       handle.addEventListener("dblclick", (event) => {
+        if (this.stroke?.functionPlot) return;
         event.preventDefault();
         event.stopPropagation();
         this.onDelete(pointIndex);
@@ -83,6 +95,7 @@ export class ShapeOverlay {
       setControlTooltip(insert, "增加路径控制点");
       this.position(insert, (start.x + end.x) / 2, (start.y + end.y) / 2);
       insert.addEventListener("pointerdown", (event) => {
+        if (event.pointerType === "touch") return;
         event.preventDefault();
         event.stopPropagation();
         this.onInsert(segmentIndex);
@@ -108,6 +121,7 @@ export class ShapeOverlay {
 
   private supportsPathPoints(stroke: AnnotationStroke): boolean {
     return stroke.shape === "line" ||
+      stroke.shape === "smooth-path" || stroke.shape === "free-curve" ||
       stroke.shape === "polyline" ||
       stroke.shape?.startsWith("connector-") === true;
   }

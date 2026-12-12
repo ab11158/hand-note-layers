@@ -127,6 +127,7 @@ export class PdfAnnotationView extends ItemView {
   private eraserMode: EraserMode = "partial";
   private selectionMode: SelectionMode = "free";
   private shapeKind: ShapeKind = "rectangle";
+  private shapeColor = "#1f2937";
   private shapeLineStyle: ShapeLineStyle = "solid";
   private shapeStartArrow: ShapeArrowHead = "none";
   private shapeEndArrow: ShapeArrowHead = "none";
@@ -272,6 +273,7 @@ export class PdfAnnotationView extends ItemView {
       initialEraserMode: this.eraserMode,
       initialSelectionMode: this.selectionMode,
       initialShapeKind: this.shapeKind,
+      initialShapeColor: this.shapeColor,
       initialShapeLineStyle: this.shapeLineStyle,
       initialShapeStartArrow: this.shapeStartArrow,
       initialShapeEndArrow: this.shapeEndArrow,
@@ -299,6 +301,13 @@ export class PdfAnnotationView extends ItemView {
       onShapeKindChange: (kind) => {
         this.shapeKind = kind;
       },
+      onShapeColorChange: (color) => {
+        this.shapeColor = color;
+        this.currentInkCanvas()?.setSelectedShapeColor(color);
+      },
+      getFunctionPlots: () => this.currentInkCanvas()?.getFunctionPlots() ?? [],
+      onSelectFunctionCurve: (plot,curve) => this.currentInkCanvas()?.selectFunctionCurve(plot,curve),
+      onFunctionInsert: (curve, target) => this.currentInkCanvas()?.insertFunction(curve, target) ?? false,
       onShapeLineStyleChange: (style) => {
         this.shapeLineStyle = style;
         this.currentInkCanvas()?.setSelectedShapeLineStyle(style);
@@ -503,6 +512,7 @@ export class PdfAnnotationView extends ItemView {
       getEraserMode: () => this.eraserMode,
       getSelectionMode: () => this.selectionMode,
       getShapeKind: () => this.shapeKind,
+      getShapeColor: () => this.shapeColor,
       getShapeLineStyle: () => this.shapeLineStyle,
       getShapeStartArrow: () => this.shapeStartArrow,
       getShapeEndArrow: () => this.shapeEndArrow,
@@ -761,6 +771,7 @@ export class PdfAnnotationView extends ItemView {
       getEraserSize: () => this.toolSizes.eraser,
       getEraserMode: () => this.eraserMode,
       getShapeKind: () => this.shapeKind,
+      getShapeColor: () => this.shapeColor,
       getShapeLineStyle: () => this.shapeLineStyle,
       getShapeStartArrow: () => this.shapeStartArrow,
       getShapeEndArrow: () => this.shapeEndArrow,
@@ -1032,6 +1043,7 @@ export class PdfAnnotationView extends ItemView {
       getEraserSize: () => this.toolSizes.eraser,
       getEraserMode: () => this.eraserMode,
       getShapeKind: () => this.shapeKind,
+      getShapeColor: () => this.shapeColor,
       getShapeLineStyle: () => this.shapeLineStyle,
       getShapeStartArrow: () => this.shapeStartArrow,
       getShapeEndArrow: () => this.shapeEndArrow,

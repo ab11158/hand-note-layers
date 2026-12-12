@@ -9,6 +9,18 @@ export type AnnotationTool =
   | "shape";
 
 export type ShapeKind =
+  | "point"
+  | "smooth-path"
+  | "free-curve"
+  | "function"
+  | "triangular-pyramid"
+  | "quadrilateral-pyramid"
+  | "triangular-prism"
+  | "quadrilateral-prism"
+  | "cylinder"
+  | "cone"
+  | "frustum"
+  | "sphere"
   | "line"
   | "polyline"
   | "rectangle"
@@ -28,6 +40,22 @@ export type ShapeKind =
   | "connector-curve";
 
 export type ShapeLineStyle = "solid" | "dashed" | "dotted";
+export type FunctionKind = "constant" | "linear" | "quadratic" | "power" | "radical" |
+  "reciprocal" | "exponential" | "logarithm" | "sine" | "cosine" | "tangent" | "absolute";
+
+export interface FunctionCurve {
+  id: string;
+  kind: FunctionKind;
+  params: Record<string, number>;
+  color: string;
+  lineStyle: ShapeLineStyle;
+}
+
+export interface FunctionPlot {
+  range: { xmin: number; xmax: number; ymin: number; ymax: number };
+  curves: FunctionCurve[];
+  activeCurveId?: string;
+}
 export type ShapeArrowHead = "none" | "arrow" | "circle" | "diamond";
 export type ShapeConnectionEdge = "top" | "right" | "bottom" | "left";
 
@@ -99,6 +127,7 @@ export interface AnnotationStroke {
   points: StrokePoint[];
   pageIndex?: number;
   shape?: ShapeKind;
+  functionPlot?: FunctionPlot;
   lineStyle?: ShapeLineStyle;
   startArrow?: ShapeArrowHead;
   endArrow?: ShapeArrowHead;

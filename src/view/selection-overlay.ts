@@ -26,7 +26,7 @@ export type SelectionOperation =
   | "distribute-horizontal"
   | "distribute-vertical";
 
-export type SelectionContext = "selection" | "text";
+export type SelectionContext = "selection" | "text" | "shape";
 
 export class SelectionOverlay {
   readonly element: HTMLDivElement;
@@ -209,8 +209,9 @@ export class SelectionOverlay {
 
   setContext(context: SelectionContext): void {
     this.menu.dataset.context = context;
+    this.element.dataset.context = context;
     this.selectionButtons.forEach((button) => {
-      button.hidden = context !== "selection";
+      button.hidden = context === "text";
     });
     this.textButtons.forEach((button) => {
       button.hidden = context !== "text";

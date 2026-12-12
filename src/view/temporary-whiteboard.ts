@@ -35,6 +35,7 @@ export interface TemporaryWhiteboardOptions {
   getEraserSize: () => number;
   getEraserMode: () => EraserMode;
   getShapeKind: () => ShapeKind;
+  getShapeColor?: () => string;
   getShapeLineStyle: () => ShapeLineStyle;
   getShapeStartArrow: () => ShapeArrowHead;
   getShapeEndArrow: () => ShapeArrowHead;
@@ -78,6 +79,7 @@ export function draftFromWhiteboardLayer(
     pageIndex: pageIndex ?? bounds.pageIndex,
     strokes: layer.strokes.map((stroke) => ({
       ...stroke,
+      functionPlot: stroke.functionPlot ? JSON.parse(JSON.stringify(stroke.functionPlot)) : undefined,
       points: stroke.points.map((point) => ({
         ...point,
         x: (point.x * hostWidth - left) / width,
@@ -166,6 +168,7 @@ export class TemporaryWhiteboard {
       getEraserSize: options.getEraserSize,
       getEraserMode: options.getEraserMode,
       getShapeKind: options.getShapeKind,
+      getShapeColor: options.getShapeColor,
       getShapeLineStyle: options.getShapeLineStyle,
       getShapeStartArrow: options.getShapeStartArrow,
       getShapeEndArrow: options.getShapeEndArrow,
@@ -264,6 +267,7 @@ export class TemporaryWhiteboard {
     });
     const strokes = sourceStrokes.map((stroke) => ({
       ...stroke,
+      functionPlot: stroke.functionPlot ? JSON.parse(JSON.stringify(stroke.functionPlot)) : undefined,
       id: idMap.get(stroke.id) ?? generateId(),
       pageIndex,
       groupId: stroke.groupId ? groupMap.get(stroke.groupId) : undefined,
