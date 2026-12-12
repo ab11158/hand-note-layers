@@ -253,5 +253,11 @@
   "高度": "Height",
   "，已排除 {0} 个未保存白板": ", excluding {0} unsaved whiteboards",
   "图层 {0}": "Layer {0}",
-  "白板 {0}": "Whiteboard {0}"
+  "白板 {0}": "Whiteboard {0}",
+  "生成函数": "Generate function",
+  "在此页后新增空白页": "Insert blank page after this page",
+  "删除新增页": "Delete inserted page",
+  "删除此新增页及其全部图层标注？此操作不可撤销，并将清空本笔记的撤销历史。原 PDF 不变。": "Delete this inserted page and all annotations on it? This cannot be undone and clears this note's undo history. The original PDF is unchanged.",
+  "删除新增页失败，已保留页面，请重试": "Could not delete the inserted page. The page has been kept; please try again.",
+  "新增页已删除，请重新打开笔记刷新显示": "The inserted page was deleted. Reopen the note to refresh the display."
 }

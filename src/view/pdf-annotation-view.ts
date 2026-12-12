@@ -1,6 +1,7 @@
 import { t } from "../i18n";
 import {
   ItemView,
+  Menu,
   Notice,
   TFile,
   ViewStateResult,
@@ -33,7 +34,8 @@ import {
 } from "../storage/annotation-store";
 import { readImageAsset, writeImageAsset } from "../storage/image-asset-store";
 import { AnnotationToolbar } from "./annotation-toolbar";
-import { insertBlankPage, notePageOrder } from "../model/note-pages";
+import { deleteBlankPage, insertBlankPage, notePageOrder } from "../model/note-pages";
+import { PageDeleteModal } from "./page-delete-modal";
 import {
   ImageProcessingEditor,
   estimateBackgroundColor
@@ -112,6 +114,9 @@ export class PdfAnnotationView extends ItemView {
   private scrollFrame: number | null = null;
   private currentPage = 1;
   private insertingPage = false;
+  private pageMenu: Menu | null = null;
+  private pageDeleteModal: PageDeleteModal | null = null;
+  private pageLongPress: { pointerId: number; x: number; y: number; timer: number } | null = null;
   private currentTool: AnnotationTool = "pen";
   private previousDrawingTool: AnnotationTool = "pen";
   private currentColor = "#2563eb";
@@ -154,6 +159,10 @@ export class PdfAnnotationView extends ItemView {
     return "file-text";
   }
 
+  showLayerMenu(): void {
+    this.layerPanel?.openTitleMenu();
+  }
+
   async onOpen(): Promise<void> {
     this.contentEl.classList.add("hand-note-view", "hand-note-pdf-view");
   }
@@ -171,7 +180,7 @@ export class PdfAnnotationView extends ItemView {
     const filePath = this.readFilePath(state);
     await this.openFile(filePath);
     await super.setState(state, result);
-    this.layerPanel?.attachTitle(this.containerEl);
+    this.layerPanel?.attachTitle(this.containerEl, () => this.getDisplayText());
   }
 
   private readFilePath(state: unknown): string | null {
@@ -223,6 +232,11 @@ export class PdfAnnotationView extends ItemView {
   }
 
   private async releaseCurrentFile(): Promise<void> {
+    this.cancelPageLongPress();
+    this.pageMenu?.hide();
+    this.pageMenu = null;
+    this.pageDeleteModal?.close();
+    this.pageDeleteModal = null;
     if (this.saveTimer !== null) {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
@@ -344,8 +358,8 @@ export class PdfAnnotationView extends ItemView {
       onLayers: () => {
         this.toggleLayerPanel(!this.layerPanel?.element.classList.contains("is-open"));
       },
+      leadingControls: [addPageButton],
       navigationControls: [
-        addPageButton,
         zoomOutButton,
         zoomInButton
       ]
@@ -394,7 +408,7 @@ export class PdfAnnotationView extends ItemView {
       ? notePageOrder(this.document, this.pdfDocument.numPages) : [];
   }
 
-  private async addBlankPage(): Promise<void> {
+  private async addBlankPage(afterPageIndex = this.currentPage): Promise<void> {
     if (!this.document || !this.pdfDocument || this.insertingPage || this.currentInkCanvas()?.isInteracting()) return;
     if (this.whiteboard) {
       new Notice(t("请先保存或关闭临时白板，再新增空白页"));
@@ -403,10 +417,10 @@ export class PdfAnnotationView extends ItemView {
     this.insertingPage = true;
     const sourceDocument = this.document;
     try {
-      const blank = this.document.blankPages?.find((page) => page.pageIndex === this.currentPage);
-      const size = blank ?? (await this.pdfDocument.getPage(this.currentPage)).getViewport({ scale: 1 });
+      const blank = this.document.blankPages?.find((page) => page.pageIndex === afterPageIndex);
+      const size = blank ?? (await this.pdfDocument.getPage(afterPageIndex)).getViewport({ scale: 1 });
       if (this.document !== sourceDocument) return;
-      const page = insertBlankPage(this.document, this.pdfDocument.numPages, this.currentPage, size.width, size.height);
+      const page = insertBlankPage(this.document, this.pdfDocument.numPages, afterPageIndex, size.width, size.height);
       if (!page) {
         new Notice(t("空白页数量已达上限"));
         return;
@@ -431,11 +445,144 @@ export class PdfAnnotationView extends ItemView {
     });
   }
 
+  private cancelPageLongPress(): void {
+    if (this.pageLongPress) window.clearTimeout(this.pageLongPress.timer);
+    this.pageLongPress = null;
+  }
+
+  private attachPageMenu(pageEl: HTMLElement, pageIndex: number): void {
+    pageEl.addEventListener("contextmenu", event => {
+      if (event.target instanceof Element && event.target.closest("button, input, textarea, [contenteditable='true']")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelPageLongPress();
+      this.openPageMenu(pageIndex, event.clientX, event.clientY);
+    });
+    pageEl.addEventListener("pointerdown", event => {
+      if (event.pointerType === "mouse" && event.button === 2) {
+        event.stopPropagation();
+        return;
+      }
+      if (event.pointerType !== "touch") return;
+      this.cancelPageLongPress();
+      if (!event.isPrimary || (event.target instanceof Element && event.target.closest("button, input, textarea"))) return;
+      const { pointerId, clientX: x, clientY: y } = event;
+      const timer = window.setTimeout(() => {
+        this.pageLongPress = null;
+        const ink = this.inkCanvases.get(pageIndex);
+        // Existing text long-press selection takes priority over the page menu.
+        if (ink?.hasSelection() || this.whiteboard || !pageEl.isConnected) return;
+        ink?.canvas.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId, pointerType: "touch" }));
+        this.openPageMenu(pageIndex, x, y, true);
+      }, 650);
+      this.pageLongPress = { pointerId, x, y, timer };
+    }, true);
+    pageEl.addEventListener("pointermove", event => {
+      const hold = this.pageLongPress;
+      if (hold && hold.pointerId === event.pointerId && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 8) this.cancelPageLongPress();
+    }, true);
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      pageEl.addEventListener(type, () => this.cancelPageLongPress(), true);
+    }
+  }
+
+  private openPageMenu(pageIndex: number, x: number, y: number, fromLongPress = false): void {
+    if (!this.document || !this.pdfDocument || this.insertingPage || this.whiteboard) return;
+    this.pageMenu?.hide();
+    const menu = new Menu();
+    this.pageMenu = menu;
+    menu.addItem(item => item.setTitle(t("在此页后新增空白页")).setIcon("file-plus-2")
+      .onClick(() => void this.addBlankPage(pageIndex)));
+    if (pageIndex > this.pdfDocument.numPages && this.document.blankPages?.some(page => page.pageIndex === pageIndex)) {
+      menu.addItem(item => item.setTitle(t("删除新增页")).setIcon("trash-2")
+        .onClick(() => void this.removeBlankPage(pageIndex)));
+    }
+    // The finger that opened the menu must not activate the item beneath it on release.
+    let armed = !fromLongPress;
+    const arm = (): void => { armed = true; };
+    const blockRelease = (event: Event): void => {
+      if (!armed) { event.preventDefault(); event.stopImmediatePropagation(); }
+    };
+    if (fromLongPress) {
+      window.addEventListener("pointerdown", arm, true);
+      window.addEventListener("keydown", arm, true);
+      window.addEventListener("pointerup", blockRelease, true);
+      window.addEventListener("click", blockRelease, true);
+    }
+    menu.onHide(() => {
+      window.removeEventListener("pointerdown", arm, true);
+      window.removeEventListener("keydown", arm, true);
+      window.removeEventListener("pointerup", blockRelease, true);
+      window.removeEventListener("click", blockRelease, true);
+      if (this.pageMenu === menu) this.pageMenu = null;
+    });
+    menu.showAtPosition({ x, y });
+  }
+
+  private async removeBlankPage(pageIndex: number): Promise<void> {
+    if (!this.document || !this.pdfDocument || !this.sourceFile || this.insertingPage || this.whiteboard ||
+      [...this.inkCanvases.values()].some(ink => ink.isInteracting()) ||
+      pageIndex <= this.pdfDocument.numPages || !this.document.blankPages?.some(page => page.pageIndex === pageIndex)) return;
+    const sourceFile = this.sourceFile, sourcePdf = this.pdfDocument;
+    this.insertingPage = true;
+    let deleted = false;
+    try {
+      const confirmed = await new Promise<boolean>(resolve => {
+        this.pageDeleteModal = new PageDeleteModal(this.app, resolve);
+        this.pageDeleteModal.open();
+      });
+      this.pageDeleteModal = null;
+      if (!confirmed || this.sourceFile !== sourceFile || this.pdfDocument !== sourcePdf || !this.document ||
+        !this.document.blankPages?.some(page => page.pageIndex === pageIndex)) return;
+      const order = this.pageOrder(), index = order.indexOf(pageIndex), previousPage = this.currentPage;
+      const destination = order[index - 1] ?? order[index + 1];
+      this.cancelScheduledSave();
+      this.pageRenderGeneration++;
+      for (const ink of this.inkCanvases.values()) ink.destroy();
+      this.inkCanvases.clear();
+      this.cancelScheduledSave();
+      // Full-document history snapshots must not resurrect deleted page content.
+      this.pageHistories.clear();
+      const sourceDocument = this.document;
+      const next = cloneDocument(sourceDocument);
+      if (!deleteBlankPage(next, this.pdfDocument.numPages, pageIndex)) return;
+      this.document = next;
+      this.currentPage = destination;
+      this.layerPanel?.setDocument(next);
+      this.annotationToolbar?.setSaveStatus("saving");
+      try {
+        await saveAnnotation(this.app, sourceFile, next);
+        deleted = true;
+      } catch (error) {
+        if (this.document === next) { this.document = sourceDocument; this.currentPage = previousPage; this.layerPanel?.setDocument(sourceDocument); }
+        throw error;
+      }
+      if (this.document !== next || this.sourceFile !== sourceFile) return;
+      this.annotationToolbar?.setSaveStatus("saved");
+      await this.buildPagePlaceholders();
+      this.updateCurrentPage(destination);
+      this.pageElements.get(destination)?.scrollIntoView({ block: "start" });
+    } catch (error) {
+      console.error("HandLayers: failed to delete blank page", error);
+      if (this.sourceFile === sourceFile) {
+        this.annotationToolbar?.setSaveStatus(deleted ? "saved" : "error");
+        try { await this.buildPagePlaceholders(); }
+        catch (renderError) { console.error("HandLayers: failed to refresh PDF pages", renderError); }
+        new Notice(deleted ? t("新增页已删除，请重新打开笔记刷新显示") : t("删除新增页失败，已保留页面，请重试"));
+      }
+    } finally {
+      this.insertingPage = false;
+    }
+  }
+
   private async buildPagePlaceholders(): Promise<void> {
     const pdfDocument = this.pdfDocument;
     if (!pdfDocument) {
       return;
     }
+
+    this.cancelPageLongPress();
+    this.pageMenu?.hide();
 
     this.deleteWhiteboard();
 
@@ -467,6 +614,7 @@ export class PdfAnnotationView extends ItemView {
       const pageEl = document.createElement("div");
       pageEl.className = "hand-note-pdf-page";
       pageEl.dataset.page = String(pageIndex);
+      this.attachPageMenu(pageEl, pageIndex);
       pageEl.style.width = `${viewport.width}px`;
       pageEl.style.height = `${viewport.height}px`;
       this.pageElements.set(pageIndex, pageEl);
@@ -705,6 +853,7 @@ export class PdfAnnotationView extends ItemView {
   }
 
   private handlePdfScroll = (): void => {
+    this.cancelPageLongPress();
     if (this.scrollFrame !== null) {
       return;
     }

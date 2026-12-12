@@ -1,4 +1,4 @@
-import { AnnotationDocument, BlankNotePage } from "./annotation";
+import { AnnotationDocument, BlankNotePage, getActiveLayer } from "./annotation";
 
 export function readBlankPages(value: unknown): BlankNotePage[] {
   if (!Array.isArray(value)) return [];
@@ -37,4 +37,24 @@ export function insertBlankPage(
   if (!readBlankPages([page]).length) return null;
   document.blankPages = [...(document.blankPages ?? []), page];
   return page;
+}
+
+export function deleteBlankPage(document: AnnotationDocument, sourcePageCount: number, pageIndex: number): boolean {
+  if (pageIndex <= sourcePageCount || !document.blankPages?.some(page => page.pageIndex === pageIndex)) return false;
+  const order = notePageOrder(document, sourcePageCount).filter(id => id !== pageIndex);
+  const pages = new Map(document.blankPages.map(page => [page.pageIndex, page]));
+  // Re-anchor in display order so deleting a parent never relocates its descendants.
+  document.blankPages = order.flatMap((id, index) => {
+    const page = pages.get(id);
+    return page ? [{ ...page, afterPageIndex: order[index - 1] }] : [];
+  });
+  document.layers = document.layers.filter(layer => layer.whiteboard?.bounds.pageIndex !== pageIndex);
+  for (const layer of document.layers) {
+    layer.strokes = layer.strokes.filter(stroke => stroke.pageIndex !== pageIndex);
+    if (layer.images) layer.images = layer.images.filter(image =>
+      (image.pageIndex ?? image.sourceBounds.pageIndex) !== pageIndex);
+  }
+  document.draftWhiteboards = document.draftWhiteboards?.filter(draft => draft.pageIndex !== pageIndex);
+  getActiveLayer(document);
+  return true;
 }

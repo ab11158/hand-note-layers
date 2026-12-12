@@ -120,7 +120,7 @@ export class GeometryMenu {
     this.curveTarget.addEventListener("change",()=>this.options.onSelectCurve?.(this.target.value,this.curveTarget.value));
     this.paramFields.className="hand-note-function-params";this.formula.className="hand-note-function-formula";
     this.status.className="hand-note-function-status";this.status.setAttribute("role","status");
-    const add=this.button(t("添加函数"),"plus",()=>{
+    const add=this.button(t("生成函数"),"plus",()=>{
       const curve:FunctionCurve={id:"",kind:this.functionKind,params:{...this.params},color:this.picker.value,lineStyle:this.style};
       if(!validateFunction(curve)){this.status.textContent=t("参数无效：底数须大于 0 且不等于 1；频率 0.05–20；幂次为非零整数（±12 内）。");return;}
       if(this.mode==="append" && !this.target.value){this.status.textContent=t("当前页面没有可添加的坐标图");return;}

@@ -18,6 +18,23 @@ async function main() {
   assert.equal(model.readBlankPages([...doc.blankPages,doc.blankPages[0]]).length,3);
   assert.deepEqual(model.notePageOrder({blankPages:[]},2),[1,2]);
 
+  doc.layers=[{id:'ink',name:'Ink',visible:true,opacity:1,strokes:[{id:'keep',pageIndex:2},{id:'remove',pageIndex:a.pageIndex}],
+    images:[{id:'keep-image',pageIndex:2},{id:'remove-image',sourceBounds:{pageIndex:a.pageIndex}}]},
+    {id:'whiteboard',whiteboard:{bounds:{pageIndex:a.pageIndex}},strokes:[]}];
+  doc.activeLayerId='ink';doc.draftWhiteboards=[{pageIndex:a.pageIndex},{pageIndex:2}];
+  const before=JSON.stringify(doc);
+  assert.equal(model.deleteBlankPage(doc,2,1),false);
+  assert.equal(model.deleteBlankPage(doc,2,99),false);
+  assert.equal(JSON.stringify(doc),before,'original/unknown page deletion never mutates data');
+  assert(model.deleteBlankPage(doc,2,a.pageIndex));
+  assert.deepEqual(model.notePageOrder(doc,2),[1,c.pageIndex,b.pageIndex,2],'descendants retain display order');
+  assert.deepEqual(doc.layers.map(l=>l.id),['ink']);
+  assert.deepEqual(doc.layers[0].strokes.map(s=>s.id),['keep']);
+  assert.deepEqual(doc.layers[0].images.map(i=>i.id),['keep-image']);
+  assert.deepEqual(doc.draftWhiteboards,[{pageIndex:2}]);
+  const next=model.insertBlankPage(doc,2,c.pageIndex,600,800);
+  assert.deepEqual(model.notePageOrder(doc,2),[1,c.pageIndex,next.pageIndex,b.pageIndex,2]);
+
   const keys=JSON.parse(fs.readFileSync(path.join(root,"src/i18n/messages.json"),"utf8"));
   keys.push("图层 {0}","白板 {0}");
   const english=JSON.parse(fs.readFileSync(path.join(root,"src/i18n/en.json"),"utf8"));
@@ -42,7 +59,7 @@ async function main() {
   sourcePdf.addPage([600,800]).drawRectangle({x:0,y:0,width:600,height:800,color:rgb(1,.95,.9)});
   sourcePdf.addPage([700,900]);
   const original=Buffer.from(await sourcePdf.save());
-  const stub=`export function getLanguage(){return window.testLanguage || 'zh';}
+  let stub=`export function getLanguage(){return window.testLanguage || 'zh';}
 export function setIcon(el,name){el.dataset.icon=name;}
 export function normalizePath(path){return path;}
 export class Notice{constructor(text){(window.notices ||= []).push(text);}}
@@ -50,12 +67,32 @@ export const Platform={isMobile:false,isIosApp:false};
 export class TFile{constructor(){this.path='sample.pdf';this.extension='pdf';this.basename='Sample';this.name='sample.pdf';}}
 export class Plugin{constructor(app){this.app=app;}}
 export class MarkdownView{getMode(){return 'preview';}}
-export class Modal{};export const MarkdownRenderer={};
+export class Modal {
+  constructor(app){this.app=app;this.containerEl=document.createElement('div');this.containerEl.className='modal-container';this.titleEl=document.createElement('h2');this.contentEl=document.createElement('div');this.containerEl.append(this.titleEl,this.contentEl);}
+  open(){document.body.append(this.containerEl);this.onOpen?.();}
+  close(){this.containerEl.remove();this.onClose?.();}
+}
+export class Menu {
+  constructor(){this.element=document.createElement('div');this.element.className='test-page-menu';}
+  addItem(cb){const button=document.createElement('button');const item={setTitle(text){button.textContent=text;return item;},setIcon(icon){button.dataset.icon=icon;return item;},onClick:fn=>{button.onclick=()=>{this.hide();fn();};return item;}};cb(item);this.element.append(button);return this;}
+  onHide(callback){this.callback=callback;}
+  showAtPosition({x,y}){this.element.style.cssText='position:fixed;z-index:2000;left:'+x+'px;top:'+y+'px;background:white';document.body.append(this.element);return this;}
+  hide(){this.element.remove();this.callback?.();return this;}
+}
+export const MarkdownRenderer={};
 export class ItemView {
   constructor(leaf){this.leaf=leaf;this.app=leaf.app;this.containerEl=document.createElement('section');this.containerEl.className='workspace-leaf-content';this.containerEl.innerHTML='<header class="view-header"><div class="view-header-title-container"><span class="view-header-title"></span></div></header><div class="view-content"></div>';this.contentEl=this.containerEl.lastElementChild;document.body.append(this.containerEl);}
   async setState(){this.containerEl.querySelector('.view-header-title').textContent=this.getDisplayText();}
   registerEvent(){} register(){} }
 export class App{};`;
+  const lucide=require('lucide').icons,icons={};
+  for(const file of ['annotation-toolbar.ts','geometry-menu.ts','pdf-annotation-view.ts','layer-panel.ts']) {
+    for(const match of fs.readFileSync(path.join(root,'src/view',file),'utf8').matchAll(/"([a-z][a-z0-9-]+)"/g)) {
+      const name=match[1],key=name.split('-').map(s=>s[0].toUpperCase()+s.slice(1)).join('');
+      if(lucide[key])icons[name]=lucide[key];
+    }
+  }
+  stub=stub.replace('el.dataset.icon=name;',`el.dataset.icon=name;const nodes=(${JSON.stringify(icons)})[name];if(!nodes)return;const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'16',height:'16',fill:'none',stroke:'currentColor','stroke-width':'2'}))svg.setAttribute(key,value);for(const [tag,attrs] of nodes){const node=document.createElementNS(ns,tag);for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);svg.append(node);}el.replaceChildren(svg);`);
   const pdfStub=`export const GlobalWorkerOptions={};export function getDocument(){return {promise:Promise.resolve({numPages:2,async getPage(id){if(id<1||id>2)throw Error('Invalid original page '+id);return {getViewport({scale}){return {width:(id===1?600:700)*scale,height:(id===1?800:900)*scale};},render({canvasContext,viewport}){canvasContext.fillStyle=id===1?'#fff2e6':'#ffffff';canvasContext.fillRect(0,0,viewport.width,viewport.height);return {promise:Promise.resolve()};}};},async destroy(){}})}};`;
   const result=await esbuild.build({stdin:{contents:`import {PdfAnnotationView} from './src/view/pdf-annotation-view';import {LayerPanel} from './src/view/layer-panel';import {exportAnnotatedPdf} from './src/export/annotation-export';import {PDFDocument} from 'pdf-lib';import {TFile,MarkdownView} from 'obsidian';import Plugin from './src/main';import {t,resolveLocale,layerDisplayName} from './src/i18n';window.api={PdfAnnotationView,LayerPanel,exportAnnotatedPdf,PDFDocument,TFile,MarkdownView,Plugin,t,resolveLocale,layerDisplayName};`,resolveDir:root,loader:"ts"},bundle:true,write:false,format:"iife",platform:"browser",plugins:[{name:"test-double",setup(build){
     build.onResolve({filter:/^obsidian$/},()=>({path:"obsidian",namespace:"stub"}));
@@ -71,11 +108,13 @@ export class App{};`;
       page.on("pageerror",error=>errors.push(String(error)));
       await page.setContent(`<style>:root{--background-primary:#fff;--background-secondary:#f3f3f3;--background-modifier-border:#bbb;--text-normal:#222;--text-muted:#555;--interactive-accent:#2563eb;--text-on-accent:#fff;}*{box-sizing:border-box}body{margin:0;font:14px Arial}.workspace-leaf-content{height:100vh;display:flex;flex-direction:column}.view-header{height:36px;flex:0 0 auto;display:flex;align-items:center;padding:0 10px}.view-header-title-container{display:flex;align-items:center}.view-content{flex:1;min-height:0;}button{font:inherit;}button[data-icon]{min-width:28px;min-height:28px}</style>`);
       await page.addStyleTag({content:fs.readFileSync(path.join(root,"styles.css"),"utf8")});
+      await page.addStyleTag({content:'.workspace-tab-header-container-inner {display:flex;gap:12px}.workspace-tab-header-inner {display:flex;align-items:center;gap:4px}'});
       await page.addScriptTag({content:result.outputFiles[0].text});
       await page.evaluate(async original=>{
         HTMLElement.prototype.empty=function(){this.replaceChildren();};
         HTMLElement.prototype.setCssStyles=function(styles){Object.assign(this.style,styles);};
-        HTMLElement.prototype.createEl=function(tag,options={}){const el=document.createElement(tag);el.textContent=options.text||'';this.append(el);return el;};
+        HTMLElement.prototype.createEl=function(tag,options={}){const el=document.createElement(tag);el.textContent=options.text||'';el.className=options.cls||'';this.append(el);return el;};
+        HTMLElement.prototype.createDiv=function(options={}){return this.createEl('div',options);};
         const disk=new Map(),binary=new Map(),file=new api.TFile();
         const source=Uint8Array.from(atob(original),c=>c.charCodeAt(0));
         const app={vault:{getAbstractFileByPath:path=>path===file.path?file:null,readBinary:async()=>source.slice().buffer,adapter:{exists:async path=>disk.has(path),mkdir:async path=>disk.set(path,''),write:async(path,data)=>disk.set(path,data),read:async path=>disk.get(path),writeBinary:async(path,data)=>binary.set(path,data),readBinary:async path=>binary.get(path)}},workspace:{}};
@@ -95,6 +134,12 @@ export class App{};`;
         if(events.join(',')!=='hand-note-pdf-annotation')throw Error('Current tab not reused');
       },original.toString("base64"));
       assert(await page.locator(".hand-note-title-layers").isHidden(),"single layer has no dropdown");
+      assert.equal(await page.locator('.hand-note-toolbar button').first().getAttribute('data-icon'),'file-plus-2','insert page is first');
+      await page.evaluate(()=>document.body.classList.add('is-mobile'));
+      await page.addStyleTag({content:'.is-mobile button:not(.clickable-icon) { min-width: 48px; min-height: 44px; padding: 6px 12px; } .modal-container {position:fixed;inset:10%;z-index:3000;background:white;padding:20px}'});
+      const swatches=await page.locator('.hand-note-color-swatch').evaluateAll(elements=>elements.map(el=>el.getBoundingClientRect().width));
+      assert.equal(swatches.length,4,'four quick colors retained');
+      assert(swatches.every(w=>w<=26),'theme min-width does not stretch quick colors');
       await page.evaluate(async()=>{
         const originalName=fixture.file.path;
         view.document.layers[0].strokes.push({id:'original-second-page',tool:'pen',color:'#ff0000',size:3,pageIndex:2,points:[{x:.2,y:.2,pressure:.5}]});
@@ -138,14 +183,120 @@ export class App{};`;
         if([...view.pageElements.keys()].join(',')!=='1,3,4,2')throw Error('Reopen lost blank pages');
         if(view.document.layers[0].strokes.find(s=>s.id==='blank-mark').pageIndex!==3)throw Error('Reopen lost blank ink');
         if(view.document.layers[1].visible)throw Error('Reopen lost layer visibility');
-        const tabs=document.createElement('div');tabs.className='workspace-tabs';tabs.innerHTML='<div class="workspace-tab-header-container"><div class="workspace-tab-header"><div class="workspace-tab-header-inner"></div></div></div><div class="workspace-tab-container"><div class="workspace-leaf"></div></div>';
+        const tabs=document.createElement('div');tabs.className='workspace-tabs';tabs.innerHTML='<div class="workspace-tab-header-container"><div class="workspace-tab-header-container-inner"><div class="workspace-tab-header"><div class="workspace-tab-header-inner"><span class="workspace-tab-header-inner-title">Old</span></div></div><div class="workspace-tab-header"><div class="workspace-tab-header-inner"><span class="workspace-tab-header-inner-title">Old second</span></div></div></div></div><div class="workspace-tab-container"><div class="tablet-wrapper"><div class="workspace-leaf"></div><div class="workspace-leaf"></div></div></div>';
         document.body.append(tabs);tabs.querySelector('.workspace-leaf').append(view.containerEl);
-        view.layerPanel.attachTitle(view.containerEl);
-        if(!tabs.querySelector('.workspace-tab-header .hand-note-title-layers'))throw Error('Dropdown not attached to original note tab');
+        const other=document.createElement('section');other.className='workspace-leaf-content';other.innerHTML='<header class="view-header"><div class="view-header-title-container"><span class="view-header-title">Wrong title</span></div></header>';
+        tabs.querySelectorAll('.workspace-leaf')[1].append(other);
+        window.otherPanel=new api.LayerPanel(JSON.parse(JSON.stringify(view.document)),{...view.layerPanel.callbacks,onReveal:async()=>{}});
+        other.append(otherPanel.element);otherPanel.attachTitle(other,()=> 'Second note');
+        // Do not call attachTitle again: the first view was mounted after setState.
+        window.tabs=tabs;
       });
+      await page.waitForFunction(()=>tabs.querySelectorAll('.workspace-tab-header .hand-note-title-layers').length===2);
+      assert.deepEqual(await page.locator('.workspace-tab-header-inner-title').allTextContents(),['Sample','Second note']);
+      assert.deepEqual(await page.locator('.workspace-tab-header .hand-note-title-layers').evaluateAll(els=>els.map(el=>el.dataset.count)),['2','2']);
+      await page.evaluate(()=>{tabs.querySelector('.workspace-tab-header-container').innerHTML='<div class="workspace-tab-header-container-inner">'+[0,1].map(()=>'<div class="workspace-tab-header"><div class="workspace-tab-header-inner"><span class="workspace-tab-header-inner-title">Rebuilt</span></div></div>').join('')+'</div>';});
+      await page.waitForFunction(()=>tabs.querySelectorAll('.workspace-tab-header .hand-note-title-layers').length===2);
+      assert.deepEqual(await page.locator('.workspace-tab-header-inner-title').allTextContents(),['Sample','Second note']);
+      await page.locator('.workspace-tab-header .hand-note-title-layers').nth(1).click();
+      assert(await page.locator('.hand-note-layer-panel.is-title-menu.is-open').isVisible());
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(180);
       const folder=path.join(root,"work/page-checks");fs.mkdirSync(folder,{recursive:true});
+      await page.screenshot({path:path.join(folder,`titles-${width}.png`)});
+      await page.evaluate(()=>{otherPanel.destroy();tabs.querySelectorAll('.workspace-leaf')[1].remove();tabs.querySelectorAll('.workspace-tab-header')[1].remove();});
       await page.locator('.hand-note-title-layers').click();
       await page.screenshot({path:path.join(folder,`pages-${width}.png`)});
+      await page.keyboard.press('Escape');
+
+      await page.evaluate(()=>{
+        view.pageElements.get(1).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:20,clientY:60}));
+      });
+      assert.equal(await page.locator('.test-page-menu button').count(),1,'original PDF page has no delete action');
+      await page.evaluate(()=>view.pageMenu.hide());
+      await page.evaluate(()=>{
+        window.deletion=view.removeBlankPage(3);
+      });
+      await page.locator('.modal-button-container button').first().click();
+      await page.evaluate(async()=>{await deletion;if(view.pageOrder().join(',')!=='1,3,4,2')throw Error('Cancelled deletion changed pages');});
+
+      await page.evaluate(async()=>{view.currentPage=3;await view.renderPageWindow(3);view.pageElements.get(3).scrollIntoView({block:'center'});});
+      await page.waitForTimeout(150);
+      const touch=await page.context().newCDPSession(page);
+      const point=await page.locator('.hand-note-pdf-page[data-page="3"]').evaluate(el=>{const r=el.getBoundingClientRect(),sc=view.scrollContainer.getBoundingClientRect();return {x:r.left+40,y:Math.max(sc.top+60,r.top+65)};});
+      assert(await page.evaluate(point=>Boolean(document.elementFromPoint(point.x,point.y)?.closest('.hand-note-pdf-page[data-page="3"]')),point),'touch point is inside the page, not the toolbar');
+      await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:23}]});
+      await page.waitForTimeout(720);
+      assert.equal(await page.locator('.test-page-menu').count(),1,'stationary finger opens page menu');
+      await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      assert(await page.evaluate(()=>view.pageOrder().join(',')==='1,3,4,2'),'lifting the menu-opening finger never activates an action');
+      await page.evaluate(()=>view.pageMenu?.hide());
+      await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:24}]});
+      await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:point.x+20,y:point.y-35,id:24}]});
+      await page.waitForTimeout(720);
+      assert.equal(await page.locator('.test-page-menu').count(),0,'moving finger cancels page menu');
+      await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await page.evaluate(()=>{
+        const before=view.document.layers.reduce((n,l)=>n+l.strokes.length,0);
+        const ink=view.inkCanvases.get(3),rect=ink.canvas.getBoundingClientRect();
+        ink.canvas.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:2,buttons:2,pointerId:27,clientX:rect.left+50,clientY:rect.top+50}));
+        ink.canvas.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,cancelable:true,pointerType:'mouse',button:2,buttons:0,pointerId:27,clientX:rect.left+50,clientY:rect.top+50}));
+        if(view.document.layers.reduce((n,l)=>n+l.strokes.length,0)!==before)throw Error('Right click drew ink');
+        view.pageElements.get(3).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:20,clientY:60}));
+      });
+      await page.locator('.test-page-menu button[data-icon="trash-2"]').click();
+      await page.locator('.modal-button-container .mod-warning').click();
+      await page.waitForFunction(()=>!view.insertingPage);
+      await page.evaluate(async()=>{
+        if(view.pageOrder().join(',')!=='1,4,2')throw Error('Deleted page or descendants misplaced: '+view.pageOrder().join(',')+'; '+JSON.stringify(window.notices));
+        if(view.document.layers.some(l=>l.strokes.some(s=>s.pageIndex===3)))throw Error('Deleted page ink retained');
+        if(view.document.layers[0].strokes.find(s=>s.id==='original-second-page')?.pageIndex!==2)throw Error('Original ink changed');
+        if(view.pageHistories.size || [...view.inkCanvases.values()].some(ink=>ink.getHistoryState().undoStack.length))throw Error('Deleted content could return through undo');
+        const result=await api.exportAnnotatedPdf(fixture.app,fixture.file,view.document);
+        if((await api.PDFDocument.load(fixture.binary.get(result.path))).getPageCount()!==3)throw Error('Deleted page still exported');
+        const write=fixture.app.vault.adapter.write;
+        fixture.app.vault.adapter.write=async()=>{throw Error('simulated disk failure');};
+        window.restoreWrite=()=>fixture.app.vault.adapter.write=write;
+        window.deletion=view.removeBlankPage(4);
+      });
+      await page.locator('.modal-button-container .mod-warning').click();
+      await page.evaluate(async()=>{await deletion;restoreWrite();if(view.pageOrder().join(',')!=='1,4,2')throw Error('Failed save lost page');});
+      assert(await page.evaluate(()=>notices.some(text=>text.includes('删除新增页失败'))));
+      await page.evaluate(async()=>{
+        await view.onClose();view.containerEl.remove();
+        window.view=new api.PdfAnnotationView({app:fixture.app});await view.onOpen();await view.setState({file:fixture.file.path},{});
+        if(view.pageOrder().join(',')!=='1,4,2')throw Error('Deleted page returned on reopen');
+        if(view.document.layers[0].strokes.find(s=>s.id==='original-second-page')?.pageIndex!==2)throw Error('Reopen changed original page ink');
+      });
+      await page.evaluate(async()=>{
+        const tabs=document.createElement('div');tabs.className='workspace-tabs';tabs.id='native-tabs';
+        tabs.innerHTML='<div class="workspace-tab-header-container"><div class="workspace-tab-header-container-inner">'+[0,1].map(()=>'<div class="workspace-tab-header"><div class="workspace-tab-header-inner"></div></div>').join('')+'</div></div><div class="workspace-tab-container">'+[0,1].map(()=>'<div class="workspace-leaf"><div class="workspace-leaf-content"></div></div>').join('')+'</div>';
+        document.body.prepend(tabs);
+        const other=new api.TFile();other.path='other.pdf';other.basename='Other';
+        fixture.disk.set('.hand-note-layers/other.pdf.json',JSON.stringify({...view.document,sourcePath:other.path}));
+        fixture.app.vault.getAbstractFileByPath=path=>path===other.path?other:path===fixture.file.path?fixture.file:null;
+        window.nativePlugin=new api.Plugin(fixture.app);window.nativeEvents=[];
+        const nativeViews=[new api.MarkdownView(),new api.MarkdownView()];nativeViews[1].getMode=()=> 'source';
+        window.nativeLeaves=nativeViews.map((source,index)=>{source.containerEl=tabs.querySelectorAll('.workspace-leaf-content')[index];return {view:source,getViewState:()=>({state:{file:index?other.path:fixture.file.path}}),setViewState:async()=>{throw Error('Existing annotation/source editor should not be replaced');}};});
+        const annotation={view,getViewState:()=>({state:{file:fixture.file.path}})};
+        fixture.app.workspace={getLeavesOfType:type=>type==='markdown'?nativeLeaves:type==='hand-note-pdf-annotation'?[annotation]:[],revealLeaf:async target=>nativeEvents.push(target===annotation?'reused':'opened'),getLeaf:newTab=>{nativeEvents.push(newTab?'new-tab':'replaced');return {setViewState:async state=>nativeEvents.push(state.state.file)};}};
+        await nativePlugin.refreshNativeLayerTitles();
+      });
+      assert.equal(await page.locator('#native-tabs .hand-note-title-layers').count(),2,'saved layers appear on ordinary note tabs too');
+      await page.locator('#native-tabs .hand-note-title-layers').first().click();
+      await page.waitForFunction(()=>nativeEvents.includes('reused'));
+      assert(await page.locator('.hand-note-layer-panel.is-title-menu.is-open').isVisible(),'native title opens the live annotation menu');
+      await page.keyboard.press('Escape');
+      await page.locator('#native-tabs .hand-note-title-layers').nth(1).click();
+      await page.waitForFunction(()=>nativeEvents.includes('other.pdf'));
+      assert(await page.evaluate(()=>nativeEvents.includes('new-tab')&&!nativeEvents.includes('replaced')),'source editor is protected');
+      await page.evaluate(async()=>{
+        const single=JSON.parse(fixture.disk.get('.hand-note-layers/other.pdf.json'));single.layers=single.layers.slice(0,1);
+        fixture.disk.set('.hand-note-layers/other.pdf.json',JSON.stringify(single));await nativePlugin.refreshNativeLayerTitles();
+      });
+      assert.equal(await page.locator('#native-tabs .hand-note-title-layers').count(),1,'native single-layer note hides its arrow');
+      await page.evaluate(async()=>{nativeLeaves=[];await nativePlugin.refreshNativeLayerTitles();});
+      assert.equal(await page.locator('#native-tabs .hand-note-title-layers').count(),0,'closed source tabs release their controls');
       assert.deepEqual(errors,[],"no browser errors");
       await page.close();
     }
@@ -158,7 +309,7 @@ export class App{};`;
       if(language==='en'||language==='xx-unknown')assert.equal(sample.value,'Insert blank page');
       await page.close();
     }
-    console.log('PASS: actual PDF view insert/scroll/reopen/export, original ink IDs, shared title/toolbar selection and visibility, mobile bounds, locale fallback');
+    console.log('PASS: PDF insert/delete/confirm/cancel/failure/reopen/export; original ink; right-click and touch menus; compact colors; nested/rebuilt/multiple/native titles; source editor protection; locale fallback');
   } finally {await browser.close();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

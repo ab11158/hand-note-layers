@@ -35,6 +35,24 @@ supported through the funding link shown in the plugin directory and manifest.
 
 ## Release notes
 
+### 0.13.1
+
+- Right-click a PDF page or hold a finger still for 650 ms to open its page menu.
+  Insert a blank page after the target page, or delete a plugin-inserted page.
+  Original PDF pages cannot be deleted. Deletion requires confirmation, removes
+  that page's annotations and clears this note's undo history; source files remain
+  unchanged. Moving the finger cancels the menu and continues navigation; existing
+  text selection takes priority.
+- Move the insert-page button to the first toolbar position. Constrain the four
+  quick color swatches to compact widths despite mobile theme button minimums.
+- Rename the function action to "Generate function" without changing new/append modes.
+- Fix layer dropdown placement in nested or rebuilt tablet tab strips and refresh
+  stale annotation titles. Ordinary note tabs with saved layers also show the
+  dropdown and open the live annotation menu; source editors remain untouched.
+  Single-layer notes still hide the dropdown.
+- Automated browser checks cover these fixes; native Obsidian and iPad/Pencil
+  acceptance remain outstanding. Localization limitations from 0.13.0 still apply.
+
 ### 0.13.0
 
 - Insert plugin-owned blank pages immediately after the current PDF page. Scroll,

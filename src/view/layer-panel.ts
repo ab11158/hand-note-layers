@@ -24,6 +24,8 @@ export class LayerPanel {
   private anchor: HTMLElement | null = null;
   private titleContainer: HTMLElement | null = null;
   private titleObserver: MutationObserver | null = null;
+  private getTitle: (() => string) | undefined;
+  private onTitleActivate: (() => Promise<void>) | undefined;
 
   constructor(annotationDocument: AnnotationDocument, callbacks: LayerPanelCallbacks) {
     this.annotationDocument = annotationDocument;
@@ -58,32 +60,50 @@ export class LayerPanel {
     this.render();
   }
 
-  attachTitle(container: HTMLElement): void {
+  attachTitle(container: HTMLElement, getTitle?: () => string, onActivate?: () => Promise<void>): void {
     this.destroy();
     this.toggle(false);
     this.titleContainer = container;
+    this.getTitle = getTitle;
+    this.onTitleActivate = onActivate;
     this.titleButton = createIconButton("chevron-down", t("笔记图层"));
     this.titleButton.classList.add("hand-note-title-layers");
     this.titleButton.setAttribute("aria-haspopup", "dialog");
     this.titleButton.addEventListener("pointerdown", event => event.stopPropagation());
     this.titleButton.addEventListener("click", async (event) => {
       event.stopPropagation();
+      if (this.onTitleActivate) { await this.onTitleActivate(); return; }
       await this.callbacks.onReveal?.();
       if (!this.titleButton?.isConnected) return;
       this.toggle(!this.element.classList.contains("is-open"), this.titleButton!);
     });
     this.placeTitleButton();
-    const headers = container.closest(".workspace-tabs")?.querySelector(".workspace-tab-header-container");
-    if (headers) {
-      this.titleObserver = new MutationObserver(() => this.placeTitleButton());
-      this.titleObserver.observe(headers, { childList: true, subtree: true });
-    }
+    // Mobile can wrap headers, replace the whole strip, or attach the view after setState.
+    this.titleObserver = new MutationObserver(records => {
+      const relevant = records.some(record => {
+        const target = record.target;
+        if (target instanceof Element && (target.closest(".workspace-tab-header") ||
+          target.matches(".workspace-tabs, .workspace-tab-header-container, .workspace-tab-header-container-inner, .workspace-tab-container") ||
+          (container.contains(target) && target.closest(".view-header")))) return true;
+        return [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)].some(node =>
+          node instanceof Element && (node.contains(container) || Boolean(this.titleButton && node.contains(this.titleButton)) ||
+            node.matches(".workspace-tab-header, .workspace-tab-header-container") ||
+            Boolean(node.querySelector(".workspace-tab-header, .workspace-tab-header-container"))));
+      });
+      if (relevant) this.placeTitleButton();
+    });
+    this.titleObserver.observe(container.closest(".workspace") ?? container.ownerDocument.body, { childList: true, subtree: true });
     this.updateTitleButton();
     document.addEventListener("pointerdown", this.onOutsidePointer, true);
     document.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("resize", this.onResize);
     window.visualViewport?.addEventListener("resize", this.onResize);
     window.visualViewport?.addEventListener("scroll", this.onResize);
+  }
+
+  openTitleMenu(): void {
+    this.placeTitleButton();
+    if (this.titleButton?.isConnected && !this.titleButton.hidden) this.toggle(true, this.titleButton);
   }
 
   toggle(open: boolean, anchor?: HTMLElement): void {
@@ -102,6 +122,9 @@ export class LayerPanel {
     this.titleObserver = null;
     this.titleButton?.remove();
     this.titleButton = null;
+    this.titleContainer = null;
+    this.getTitle = undefined;
+    this.onTitleActivate = undefined;
     document.removeEventListener("pointerdown", this.onOutsidePointer, true);
     document.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("resize", this.onResize);
@@ -113,13 +136,22 @@ export class LayerPanel {
     if (!this.titleContainer || !this.titleButton) return;
     const tabs = this.titleContainer.closest(".workspace-tabs");
     const leaf = this.titleContainer.closest(".workspace-leaf");
-    const leaves = tabs ? Array.from(tabs.querySelectorAll(".workspace-tab-container > .workspace-leaf"))
+    const leaves = tabs ? Array.from(tabs.querySelectorAll(".workspace-leaf"))
       .filter(element => element.closest(".workspace-tabs") === tabs) : [];
-    const headers = tabs ? Array.from(tabs.querySelectorAll(".workspace-tab-header-container > .workspace-tab-header")) : [];
+    const headers = tabs ? Array.from(tabs.querySelectorAll(".workspace-tab-header"))
+      .filter(element => element.closest(".workspace-tabs") === tabs) : [];
     const index = leaf ? leaves.indexOf(leaf) : -1;
-    const title = (index >= 0 ? headers[index]?.querySelector(".workspace-tab-header-inner") : null) ??
+    const header = index >= 0 && headers.length === leaves.length ? headers[index] : null;
+    const title = header?.querySelector(".workspace-tab-header-inner") ??
       this.titleContainer.querySelector(".view-header-title-container");
     if (title && this.titleButton.parentElement !== title) title.append(this.titleButton);
+    const name = this.getTitle?.();
+    if (name) {
+      for (const label of [header?.querySelector(".workspace-tab-header-inner-title"),
+        this.titleContainer.querySelector(".view-header-title")]) {
+        if (label && label.textContent !== name) label.textContent = name;
+      }
+    }
   }
 
   private updateTitleButton(): void {

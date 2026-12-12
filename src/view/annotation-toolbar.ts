@@ -59,6 +59,7 @@ export interface AnnotationToolbarOptions {
   onExport?: (mode: "document" | "layers") => void;
   exportPrimaryLabel?: string;
   onLayers: () => void;
+  leadingControls?: HTMLElement[];
   navigationControls?: HTMLElement[];
 }
 
@@ -383,6 +384,11 @@ export class AnnotationToolbar {
     }
     documentGroup.append(layerButton);
 
+    if (options.leadingControls?.length) {
+      const leadingGroup = this.createGroup();
+      leadingGroup.append(...options.leadingControls);
+      this.element.append(leadingGroup, this.createDivider());
+    }
     this.element.append(
       toolGroup,
       this.createDivider(),

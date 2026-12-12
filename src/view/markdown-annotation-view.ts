@@ -128,6 +128,10 @@ export class MarkdownAnnotationView extends ItemView {
     return "pen-tool";
   }
 
+  showLayerMenu(): void {
+    this.layerPanel?.openTitleMenu();
+  }
+
   async onOpen(): Promise<void> {
     this.contentEl.classList.add("hand-note-view");
 
@@ -153,7 +157,7 @@ export class MarkdownAnnotationView extends ItemView {
     const filePath = this.readFilePath(state);
     await this.openFile(filePath);
     await super.setState(state, result);
-    this.layerPanel?.attachTitle(this.containerEl);
+    this.layerPanel?.attachTitle(this.containerEl, () => this.getDisplayText());
   }
 
   private readFilePath(state: unknown): string | null {

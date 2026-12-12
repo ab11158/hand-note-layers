@@ -1,5 +1,5 @@
 import { t } from "./i18n";
-import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
+import { MarkdownView, Notice, Plugin, TFile, View, WorkspaceLeaf } from "obsidian";
 import {
   AnnotationExportResult,
   exportAnnotatedPdf,
@@ -7,7 +7,8 @@ import {
   exportVaultAnnotatedPdfs,
   exportVaultLayerPackages
 } from "./export/annotation-export";
-import { deleteAnnotation, loadAnnotation } from "./storage/annotation-store";
+import { deleteAnnotation, getAnnotationPath, loadAnnotation } from "./storage/annotation-store";
+import { LayerPanel } from "./view/layer-panel";
 import {
   MARKDOWN_ANNOTATION_VIEW_TYPE,
   MarkdownAnnotationView
@@ -19,6 +20,8 @@ import {
 
 export default class HandNoteLayersPlugin extends Plugin {
   private mergingTabs = false;
+  private nativeTitleGeneration = 0;
+  private nativeTitles = new Map<WorkspaceLeaf, { path: string; view: View; panel: LayerPanel }>();
   async onload(): Promise<void> {
     this.registerView(
       MARKDOWN_ANNOTATION_VIEW_TYPE,
@@ -29,8 +32,17 @@ export default class HandNoteLayersPlugin extends Plugin {
       (leaf) => new PdfAnnotationView(leaf)
     );
 
-    this.app.workspace.onLayoutReady(() => this.mergeReadingTabs());
-    this.registerEvent(this.app.workspace.on("layout-change", () => this.mergeReadingTabs()));
+    const refreshTitles = (): void => {
+      this.mergeReadingTabs();
+      void this.refreshNativeLayerTitles();
+    };
+    this.app.workspace.onLayoutReady(refreshTitles);
+    this.registerEvent(this.app.workspace.on("layout-change", refreshTitles));
+    this.register(() => {
+      this.nativeTitleGeneration++;
+      for (const entry of this.nativeTitles.values()) entry.panel.destroy();
+      this.nativeTitles.clear();
+    });
 
     this.registerEvent(
       this.app.vault.on("delete", (file) => {
@@ -252,6 +264,54 @@ export default class HandNoteLayersPlugin extends Plugin {
       active: true,
       state: { file: file.path }
     });
+  }
+
+  private async refreshNativeLayerTitles(): Promise<void> {
+    const generation = ++this.nativeTitleGeneration;
+    const leaves = [...this.app.workspace.getLeavesOfType("markdown"), ...this.app.workspace.getLeavesOfType("pdf")];
+    for (const [leaf, entry] of this.nativeTitles) {
+      if (!leaves.includes(leaf) || leaf.view !== entry.view || leaf.getViewState().state?.file !== entry.path) {
+        entry.panel.destroy();
+        this.nativeTitles.delete(leaf);
+      }
+    }
+    for (const leaf of leaves) {
+      const sourceView = leaf.view;
+      const path = leaf.getViewState().state?.file;
+      const file = typeof path === "string" ? this.app.vault.getAbstractFileByPath(path) : null;
+      if (!(file instanceof TFile) || !this.isSupported(file) || !leaf.view.containerEl) continue;
+      try {
+        const saved = await this.app.vault.adapter.exists(getAnnotationPath(file));
+        if (generation !== this.nativeTitleGeneration) return;
+        const document = saved ? await loadAnnotation(this.app, file) : null;
+        if (generation !== this.nativeTitleGeneration || leaf.getViewState().state?.file !== path || leaf.view !== sourceView) return;
+        const existing = this.nativeTitles.get(leaf);
+        if (!document || document.layers.length <= 1) {
+          existing?.panel.destroy();
+          this.nativeTitles.delete(leaf);
+          continue;
+        }
+        if (existing) { existing.panel.setDocument(document); continue; }
+        // Reuse title placement only; the live annotation view owns all layer actions.
+        const noop = (): void => {};
+        const panel = new LayerPanel(document, {
+          onAddLayer: noop, onDeleteLayer: noop, onSelectLayer: noop, onEditWhiteboard: noop,
+          onRenameLayer: noop, onToggleVisibility: noop, onOpacityChange: noop, onMoveLayer: noop, onClose: noop
+        });
+        panel.attachTitle(leaf.view.containerEl, undefined, async () => {
+          try {
+            if (leaf.getViewState().state?.file !== file.path || leaf.view !== sourceView) return;
+            const type = file.extension === "pdf" ? PDF_ANNOTATION_VIEW_TYPE : MARKDOWN_ANNOTATION_VIEW_TYPE;
+            const existing = this.app.workspace.getLeavesOfType(type).find(candidate => candidate.getViewState().state?.file === file.path);
+            const target = existing ?? (leaf.view instanceof MarkdownView && leaf.view.getMode() === "source" ? this.app.workspace.getLeaf(true) : leaf);
+            if (!existing) await target.setViewState({ type, active: true, state: { file: file.path } });
+            await this.app.workspace.revealLeaf(target);
+            if (target.view instanceof MarkdownAnnotationView || target.view instanceof PdfAnnotationView) target.view.showLayerMenu();
+          } catch (error) { console.error("HandLayers: failed to open layer menu", error); }
+        });
+        this.nativeTitles.set(leaf, { path: file.path, view: leaf.view, panel });
+      } catch (error) { console.error("HandLayers: failed to refresh note layer title", error); }
+    }
   }
 
   private mergeReadingTabs(): void {
