@@ -35,7 +35,7 @@ supported through the funding link shown in the plugin directory and manifest.
 
 ## Release notes
 
-### 0.13.0 (Local Development)
+### 0.13.0
 
 - Insert plugin-owned blank pages immediately after the current PDF page. Scroll,
   save/reopen, and merged PDF export preserve their order without rewriting the
