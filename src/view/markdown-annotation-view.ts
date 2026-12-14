@@ -160,11 +160,6 @@ export class MarkdownAnnotationView extends ItemView {
     );
   }
 
-  onPaneMenu(menu: Menu): void {
-    menu.addItem(item => item.setTitle(t("编辑原文")).setIcon("file-pen-line")
-      .onClick(() => void this.editSource()));
-  }
-
   private async editSource(): Promise<void> {
     if (!this.sourceFile || this.currentInkCanvas()?.isInteracting()) return;
     const file = this.sourceFile;

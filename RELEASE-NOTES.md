@@ -1,3 +1,15 @@
+# HandLayers 0.13.4
+
+## Obsidian 1.4.0 compatibility
+
+- Replace Workspace APIs introduced in Obsidian 0.16.0 with APIs available in earlier versions, preserving leaf reuse and opening source editing in a split pane.
+- Remove the pane menu hook introduced in Obsidian 0.15.3. Editing the Markdown source remains available from the toolbar and layer panel.
+- Keep `minAppVersion` at 1.4.0.
+
+## Verification
+
+- Type checking, production build, existing tests, and diff validation pass.
+
 # HandLayers 0.13.3
 
 ## Markdown 空白页与原文编辑

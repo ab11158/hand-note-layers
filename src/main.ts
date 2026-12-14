@@ -259,7 +259,7 @@ export default class HandNoteLayersPlugin extends Plugin {
       void this.app.workspace.revealLeaf(existing);
       return;
     }
-    void this.app.workspace.getLeaf(false).setViewState({
+    void this.app.workspace.getUnpinnedLeaf().setViewState({
       type: viewType,
       active: true,
       state: { file: file.path }
@@ -303,7 +303,7 @@ export default class HandNoteLayersPlugin extends Plugin {
             if (leaf.getViewState().state?.file !== file.path || leaf.view !== sourceView) return;
             const type = file.extension === "pdf" ? PDF_ANNOTATION_VIEW_TYPE : MARKDOWN_ANNOTATION_VIEW_TYPE;
             const existing = this.app.workspace.getLeavesOfType(type).find(candidate => candidate.getViewState().state?.file === file.path);
-            const target = existing ?? (leaf.view instanceof MarkdownView && leaf.view.getMode() === "source" ? this.app.workspace.getLeaf(true) : leaf);
+            const target = existing ?? (leaf.view instanceof MarkdownView && leaf.view.getMode() === "source" ? this.app.workspace.createLeafBySplit(leaf) : leaf);
             if (!existing) await target.setViewState({ type, active: true, state: { file: file.path } });
             await this.app.workspace.revealLeaf(target);
             if (target.view instanceof MarkdownAnnotationView || target.view instanceof PdfAnnotationView) target.view.showLayerMenu();
