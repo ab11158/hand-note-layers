@@ -1,3 +1,15 @@
+# HandLayers 0.13.5
+
+## Obsidian 1.4.0 compatibility follow-up
+
+- Replace `Workspace.revealLeaf` and `Workspace.getMostRecentLeaf`, which are newer than the declared minimum, with the legacy `setActiveLeaf` signature and `activeLeaf` property.
+- Preserve switching to existing annotation tabs and returning focus to the annotation view after merging duplicate reading tabs.
+- Keep `minAppVersion` at 1.4.0.
+
+## Verification
+
+- Type checking, production build, existing tests, and diff validation pass.
+
 # HandLayers 0.13.4
 
 ## Obsidian 1.4.0 compatibility

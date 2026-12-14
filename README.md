@@ -35,6 +35,10 @@ supported through the funding link shown in the plugin directory and manifest.
 
 ## Release notes
 
+### 0.13.5
+
+- Replace newer leaf reveal and recent-leaf APIs with `setActiveLeaf` and the legacy active-leaf property supported by the declared Obsidian 1.4.0 minimum.
+
 ### 0.13.4
 
 - Restore compatibility with the declared Obsidian 1.4.0 minimum by replacing newer workspace leaf APIs and removing the newer pane menu hook. Original-note editing remains available from the toolbar and layer panel.

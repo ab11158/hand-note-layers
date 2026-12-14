@@ -220,7 +220,7 @@ export class MarkdownAnnotationView extends ItemView {
     this.buildToolbar();
     this.buildMarkdownSurface();
     this.layerPanel = new LayerPanel(this.document, {
-      onReveal: () => this.app.workspace.revealLeaf(this.leaf),
+      onReveal: async () => { this.app.workspace.setActiveLeaf(this.leaf, false, true); },
       onOpenSource: () => void this.editSource(),
       onAddLayer: () => this.addLayer(),
       onDeleteLayer: (layerId) => this.deleteLayer(layerId),

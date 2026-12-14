@@ -256,7 +256,7 @@ export default class HandNoteLayersPlugin extends Plugin {
     const existing = this.app.workspace.getLeavesOfType(viewType)
       .find((leaf) => leaf.getViewState().state?.file === file.path);
     if (existing) {
-      void this.app.workspace.revealLeaf(existing);
+      this.app.workspace.setActiveLeaf(existing, false, true);
       return;
     }
     void this.app.workspace.getUnpinnedLeaf().setViewState({
@@ -305,7 +305,7 @@ export default class HandNoteLayersPlugin extends Plugin {
             const existing = this.app.workspace.getLeavesOfType(type).find(candidate => candidate.getViewState().state?.file === file.path);
             const target = existing ?? (leaf.view instanceof MarkdownView && leaf.view.getMode() === "source" ? this.app.workspace.createLeafBySplit(leaf) : leaf);
             if (!existing) await target.setViewState({ type, active: true, state: { file: file.path } });
-            await this.app.workspace.revealLeaf(target);
+            this.app.workspace.setActiveLeaf(target, false, true);
             if (target.view instanceof MarkdownAnnotationView || target.view instanceof PdfAnnotationView) target.view.showLayerMenu();
           } catch (error) { console.error("HandLayers: failed to open layer menu", error); }
         });
@@ -329,7 +329,7 @@ export default class HandNoteLayersPlugin extends Plugin {
         if (!file || (leaf.view instanceof MarkdownView && leaf.view.getMode() === "source")) continue;
         const target = annotated.find(other => other.parent === leaf.parent && other.getViewState().state?.file === file);
         if (target) {
-          if (workspace.getMostRecentLeaf() === leaf) void workspace.revealLeaf(target);
+          if (workspace.activeLeaf === leaf) workspace.setActiveLeaf(target, false, true);
           leaf.detach();
         }
       }

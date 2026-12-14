@@ -215,7 +215,7 @@ export class PdfAnnotationView extends ItemView {
     this.buildToolbar();
     this.buildPdfSurface();
     this.layerPanel = new LayerPanel(this.document, {
-      onReveal: () => this.app.workspace.revealLeaf(this.leaf),
+      onReveal: async () => { this.app.workspace.setActiveLeaf(this.leaf, false, true); },
       onAddLayer: () => this.addLayer(),
       onDeleteLayer: (layerId) => this.deleteLayer(layerId),
       onSelectLayer: (layerId) => this.selectLayer(layerId),
